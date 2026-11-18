@@ -11,7 +11,7 @@ import {
 } from "@/lib/editorial/editorial-board-data";
 import { getJournalEditorialBoard } from "@/lib/editorial/editorial-board-store";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export async function generateMetadata({
   params,

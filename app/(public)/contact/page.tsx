@@ -1,7 +1,17 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Container } from "@/components/ui/container";
 import { publicSubmissionEntryPath } from "@/lib/auth/submission-entry";
 import { siteConfig } from "@/lib/config/site";
+
+export const metadata: Metadata = {
+  title: "Contact the Editorial Secretariat | IMSU FOSS Journals",
+  description:
+    "Contact the editorial board, managing editor, or secretariat office of the Faculty of Social Sciences at Imo State University.",
+  alternates: {
+    canonical: "/contact",
+  },
+};
 
 export default function ContactPage() {
   return (

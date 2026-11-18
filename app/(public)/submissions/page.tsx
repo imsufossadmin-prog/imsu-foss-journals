@@ -1,7 +1,17 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Container } from "@/components/ui/container";
 import { publicSubmissionEntryPath } from "@/lib/auth/submission-entry";
 import { siteConfig } from "@/lib/config/site";
+
+export const metadata: Metadata = {
+  title: "Author Submission Guidelines | IMSU FOSS Journals",
+  description:
+    "Formatting instructions, word limits, citation rules, and peer review guidelines for authors submitting to IMSU FOSS Journals.",
+  alternates: {
+    canonical: "/submissions",
+  },
+};
 
 export default function SubmissionsPage() {
   const guidelines = [

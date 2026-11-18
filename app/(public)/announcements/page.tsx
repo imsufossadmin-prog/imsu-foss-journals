@@ -9,6 +9,9 @@ export const metadata: Metadata = {
   title: "Announcements & Calls for Papers | IMSU FOSS Journals",
   description:
     "Official calls for papers, special issue deadlines, and publishing updates across Faculty of Social Sciences Journals, Imo State University.",
+  alternates: {
+    canonical: "/announcements",
+  },
 };
 
 const JOURNALS = [

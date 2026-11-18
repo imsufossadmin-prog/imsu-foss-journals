@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Container } from "@/components/ui/container";
 import {
@@ -7,7 +8,16 @@ import {
 import { CrawlableArticleDirectory } from "@/components/public/crawlable-article-directory";
 import { prisma } from "@/lib/db/prisma";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
+
+export const metadata: Metadata = {
+  title: "Current Issue | IMSU FOSS Journals",
+  description:
+    "Read the latest peer-reviewed publications and research articles across all active journals in the Faculty of Social Sciences.",
+  alternates: {
+    canonical: "/current-issue",
+  },
+};
 
 export default async function CurrentIssuePage() {
   const publishedArticles = await prisma.article.findMany({

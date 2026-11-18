@@ -13,7 +13,7 @@ import { getOrcidUrl } from "@/lib/utils/orcid";
 
 import { buildGoogleScholarMetadata } from "@/lib/metadata/scholar";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 86400;
 
 const getArticleBySlug = cache(async (articleSlug: string) => {
   return prisma.article.findUnique({

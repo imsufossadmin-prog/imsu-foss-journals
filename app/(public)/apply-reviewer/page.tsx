@@ -6,6 +6,9 @@ export const metadata: Metadata = {
   title: "Apply as a Peer Reviewer | IMSU FOSS Journals",
   description:
     "Join the editorial review board and referee academic manuscripts across the Faculty of Social Sciences, Imo State University.",
+  alternates: {
+    canonical: "/apply-reviewer",
+  },
 };
 
 export default async function ApplyReviewerPage({

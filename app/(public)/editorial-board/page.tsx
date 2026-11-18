@@ -1,7 +1,17 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Container } from "@/components/ui/container";
 import { publicSubmissionEntryPath } from "@/lib/auth/submission-entry";
 import { siteConfig } from "@/lib/config/site";
+
+export const metadata: Metadata = {
+  title: "Editorial Board & Governance | IMSU FOSS Journals",
+  description:
+    "Meet the founding editor, chief editors, managing editors, and advisory board members of IMSU Faculty of Social Sciences Journals.",
+  alternates: {
+    canonical: "/editorial-board",
+  },
+};
 
 export default function EditorialBoardPage() {
   const editorialTeam = [

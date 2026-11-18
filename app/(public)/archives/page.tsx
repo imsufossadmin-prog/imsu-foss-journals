@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Container } from "@/components/ui/container";
 import { PublicSearchBar } from "@/components/public-search-bar";
@@ -13,7 +14,16 @@ import {
   normalizeJournalRecord,
 } from "@/lib/editorial/editorial-board-data";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
+
+export const metadata: Metadata = {
+  title: "Archives & Published Editions | IMSU FOSS Journals",
+  description:
+    "Browse published volumes, past issues, and scholarly articles from the Faculty of Social Sciences, Imo State University.",
+  alternates: {
+    canonical: "/archives",
+  },
+};
 
 export default async function ArchivesPage({
   searchParams,

@@ -1,7 +1,17 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { Container } from "@/components/ui/container";
 import { publicSubmissionEntryPath } from "@/lib/auth/submission-entry";
 import { siteConfig } from "@/lib/config/site";
+
+export const metadata: Metadata = {
+  title: "About the Publishing Platform | IMSU FOSS Journals",
+  description:
+    "The official scholarly publishing center of the Faculty of Social Sciences (FOSS) at Imo State University (IMSU), Owerri, Nigeria.",
+  alternates: {
+    canonical: "/about",
+  },
+};
 
 export default function AboutPage() {
   return (

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { DisciplinesMarquee } from "@/components/disciplines-marquee";
@@ -13,7 +14,13 @@ import {
   normalizeJournalRecord,
 } from "@/lib/editorial/editorial-board-data";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: "/",
+  },
+};
 
 export default async function Home() {
   const [
