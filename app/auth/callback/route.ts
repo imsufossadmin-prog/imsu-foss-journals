@@ -1,12 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 import { auth } from "@/lib/auth";
+import { buildPublicRedirectUrl } from "@/lib/auth/oauth";
 import { provisionAuthenticatedUser } from "@/lib/auth/provisioning";
 import { getSafeLoginReturnPath } from "@/lib/auth/submission-entry";
 import { getPostLoginDestination } from "@/lib/auth/workspaces";
 
 function localRedirect(request: NextRequest, path: string) {
-  return NextResponse.redirect(new URL(path, request.nextUrl.origin));
+  return NextResponse.redirect(buildPublicRedirectUrl(path, request));
 }
 
 export async function GET(request: NextRequest) {

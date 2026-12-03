@@ -1,5 +1,6 @@
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { buildPublicRedirectUrl } from "@/lib/auth/oauth";
 import { prisma } from "@/lib/db/prisma";
 import { getStorageAdapter } from "@/lib/storage/adapter";
 import {
@@ -29,7 +30,7 @@ function inferImageContentType(
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ articleSlug: string }> },
 ) {
   const { articleSlug } = await params;
@@ -123,7 +124,7 @@ export async function GET(
 
     const resolved = resolvePublicMediaUrl(article.coverImageUrl);
     if (resolved) {
-      return NextResponse.redirect(resolved);
+      return NextResponse.redirect(buildPublicRedirectUrl(resolved, request));
     }
   }
 

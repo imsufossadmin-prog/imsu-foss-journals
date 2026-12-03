@@ -5,8 +5,13 @@ import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { handleOAuthUserInfo } from "better-auth/oauth2";
 
+import { GET as authCallbackGet } from "@/app/auth/callback/route";
 import { auth } from "@/lib/auth";
-import { getPostAuthCallbackPath } from "@/lib/auth/oauth";
+import {
+  buildPublicRedirectUrl,
+  getPostAuthCallbackPath,
+  resolvePublicOrigin,
+} from "@/lib/auth/oauth";
 import {
   provisionAuthenticatedUser,
   type AuthorProfileInput,
@@ -313,6 +318,111 @@ describe("Better Auth Migration (Google Sign-In Only)", () => {
           false,
           `proxy matcher must not intercept ${forbidden}`,
         );
+      }
+    });
+  });
+
+  describe("Reverse-Proxy Public Origin Redirects (Never 0.0.0.0:3000)", () => {
+    it("redirects to https://staging.imsufoss.com/admin when Docker sees request.url as http://0.0.0.0:3000", () => {
+      const prevBetterAuthUrl = process.env.BETTER_AUTH_URL;
+      const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+      try {
+        process.env.BETTER_AUTH_URL = "https://staging.imsufoss.com";
+        process.env.NEXT_PUBLIC_APP_URL = "https://staging.imsufoss.com";
+
+        // 1. With Traefik x-forwarded-* headers over Docker 0.0.0.0:3000 request URL
+        const proxiedReq = new NextRequest(
+          "http://0.0.0.0:3000/auth/callback",
+          {
+            headers: {
+              host: "0.0.0.0:3000",
+              "x-forwarded-proto": "https",
+              "x-forwarded-host": "staging.imsufoss.com",
+            },
+          },
+        );
+        assert.equal(
+          resolvePublicOrigin(proxiedReq),
+          "https://staging.imsufoss.com",
+        );
+        assert.equal(
+          buildPublicRedirectUrl("/admin", proxiedReq).toString(),
+          "https://staging.imsufoss.com/admin",
+        );
+
+        // 2. Without forwarded headers (only 0.0.0.0:3000 host) falls back to BETTER_AUTH_URL
+        const bareDockerReq = new NextRequest(
+          "http://0.0.0.0:3000/auth/callback",
+          {
+            headers: { host: "0.0.0.0:3000" },
+          },
+        );
+        assert.equal(
+          buildPublicRedirectUrl("/admin", bareDockerReq).toString(),
+          "https://staging.imsufoss.com/admin",
+        );
+
+        // 3. Rejects spoofed untrusted x-forwarded-host
+        const spoofedReq = new NextRequest(
+          "http://0.0.0.0:3000/auth/callback",
+          {
+            headers: {
+              "x-forwarded-proto": "https",
+              "x-forwarded-host": "evil.example",
+            },
+          },
+        );
+        assert.equal(
+          buildPublicRedirectUrl("/admin", spoofedReq).toString(),
+          "https://staging.imsufoss.com/admin",
+        );
+
+        // 4. Local development localhost request preserves localhost origin
+        const localReq = new NextRequest("http://0.0.0.0:3000/auth/callback", {
+          headers: {
+            host: "localhost:3000",
+            "x-forwarded-proto": "http",
+          },
+        });
+        assert.equal(
+          buildPublicRedirectUrl("/admin", localReq).toString(),
+          "http://localhost:3000/admin",
+        );
+      } finally {
+        if (prevBetterAuthUrl === undefined) delete process.env.BETTER_AUTH_URL;
+        else process.env.BETTER_AUTH_URL = prevBetterAuthUrl;
+        if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+        else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl;
+      }
+    });
+
+    it("/auth/callback route handler never emits 0.0.0.0:3000 in its Location header", async () => {
+      const prevBetterAuthUrl = process.env.BETTER_AUTH_URL;
+      const prevAppUrl = process.env.NEXT_PUBLIC_APP_URL;
+      try {
+        process.env.BETTER_AUTH_URL = "https://staging.imsufoss.com";
+        process.env.NEXT_PUBLIC_APP_URL = "https://staging.imsufoss.com";
+
+        const req = new NextRequest("http://0.0.0.0:3000/auth/callback", {
+          headers: {
+            host: "0.0.0.0:3000",
+            "x-forwarded-proto": "https",
+            "x-forwarded-host": "staging.imsufoss.com",
+          },
+        });
+
+        const res = await authCallbackGet(req);
+        const location = res.headers.get("location") ?? "";
+        assert.ok(
+          location.startsWith("https://staging.imsufoss.com/"),
+          `Expected public staging origin in Location header, got: ${location}`,
+        );
+        assert.equal(location.includes("0.0.0.0"), false);
+      } finally {
+        if (prevBetterAuthUrl === undefined) delete process.env.BETTER_AUTH_URL;
+        else process.env.BETTER_AUTH_URL = prevBetterAuthUrl;
+        if (prevAppUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+        else process.env.NEXT_PUBLIC_APP_URL = prevAppUrl;
       }
     });
   });
