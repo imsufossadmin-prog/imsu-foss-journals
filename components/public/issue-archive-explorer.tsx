@@ -6,6 +6,7 @@ import { TOCDownloadMenu } from "@/components/editorial/toc-download-menu";
 import {
   getOfficialJournalFullName,
   getOfficialJournalShortName,
+  resolveCanonicalJournalSlug,
 } from "@/lib/editorial/editorial-board-data";
 
 export type ArchiveArticle = {
@@ -129,6 +130,10 @@ export function IssueArchiveExplorer({
               journal.slug,
               journal.shortName,
             );
+            const canonicalJournalSlug = resolveCanonicalJournalSlug(
+              journal.slug,
+            );
+            const issueHref = `/journals/${canonicalJournalSlug}/issues/${issue.id}`;
             const journalLabel = officialJournalName;
 
             return (
@@ -187,12 +192,11 @@ export function IssueArchiveExplorer({
                       <span>{journalLabel}</span>
                     </div>
 
-                    <h3
-                      onClick={() => setActiveIssue(group)}
-                      className="cursor-pointer font-serif text-lg font-bold text-[color:var(--color-foreground)] transition-colors hover:text-[color:var(--color-accent)]"
-                    >
-                      Vol. {issue.volume.number}, Issue {issue.number} (
-                      {issue.volume.year})
+                    <h3 className="font-serif text-lg font-bold text-[color:var(--color-foreground)] transition-colors hover:text-[color:var(--color-accent)]">
+                      <Link href={issueHref} className="hover:underline">
+                        Vol. {issue.volume.number}, Issue {issue.number} (
+                        {issue.volume.year})
+                      </Link>
                     </h3>
 
                     <p className="line-clamp-2 text-xs text-[color:var(--color-muted)]">
@@ -362,7 +366,7 @@ export function IssueArchiveExplorer({
                       </button>
 
                       <a
-                        href={`/api/articles/${article.slug}/pdf`}
+                        href={`/articles/${article.slug}/${article.slug}.pdf`}
                         download
                         className="button-secondary inline-flex items-center px-2.5 py-1.5 text-xs font-semibold"
                         title="Download PDF Document"

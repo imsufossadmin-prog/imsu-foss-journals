@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/authorization";
 import { isSuperAdmin } from "@/lib/auth/permissions";
 import { prisma } from "@/lib/db/prisma";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { streamPrivateFileResponse } from "@/lib/storage/private-response";
 
 export async function GET(
   _request: Request,
@@ -16,7 +16,14 @@ export async function GET(
   const attachment = await prisma.conversationAttachment.findFirst({
     where: { id: attachmentId, message: { requestId } },
     select: {
-      storedFile: { select: { bucket: true, objectPath: true } },
+      storedFile: {
+        select: {
+          bucket: true,
+          objectPath: true,
+          originalFileName: true,
+          mimeType: true,
+        },
+      },
       message: {
         select: { request: { select: { authorId: true, journalId: true } } },
       },
@@ -34,11 +41,12 @@ export async function GET(
     );
   if (!allowed)
     return NextResponse.json({ error: "File unavailable." }, { status: 404 });
-  const supabase = createAdminClient();
-  const { data, error } = await supabase.storage
-    .from(attachment.storedFile.bucket)
-    .createSignedUrl(attachment.storedFile.objectPath, 60);
-  if (error)
-    return NextResponse.json({ error: "File unavailable." }, { status: 404 });
-  return NextResponse.redirect(data.signedUrl);
+
+  return streamPrivateFileResponse({
+    bucket: attachment.storedFile.bucket,
+    objectPath: attachment.storedFile.objectPath,
+    originalFileName: attachment.storedFile.originalFileName,
+    mimeType: attachment.storedFile.mimeType,
+    expiresInSeconds: 60,
+  });
 }

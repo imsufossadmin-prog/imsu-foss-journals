@@ -15,7 +15,7 @@ import {
 } from "@/lib/storage/paths";
 import type { ActionState } from "@/lib/submissions/types";
 import { matchesWordUploadSignature } from "@/lib/submissions/validation";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getStorageAdapter } from "@/lib/storage/adapter";
 
 const recommendations: ReviewRecommendation[] = [
   "ACCEPT",
@@ -114,7 +114,7 @@ export async function saveReviewAction(
   }> = [];
 
   const bucket = storageBuckets.privateAcademicFiles;
-  const supabase = createAdminClient();
+  const storage = getStorageAdapter();
 
   if (filesToUpload.length > 0) {
     for (const file of filesToUpload) {
@@ -124,18 +124,23 @@ export async function saveReviewAction(
         originalFileName: file.name,
       });
 
-      const { error: uploadError } = await supabase.storage
-        .from(bucket)
-        .upload(objectPath, file, {
+      const fileBuffer = Buffer.from(await file.arrayBuffer());
+      try {
+        await storage.upload({
+          bucket,
+          objectPath,
+          body: fileBuffer,
           contentType: file.type || "application/octet-stream",
           upsert: false,
         });
-
-      if (uploadError) {
+      } catch {
         if (uploadedFiles.length > 0) {
-          await supabase.storage
-            .from(bucket)
-            .remove(uploadedFiles.map((u) => u.objectPath));
+          await storage
+            .remove(
+              bucket,
+              uploadedFiles.map((u) => u.objectPath),
+            )
+            .catch(() => undefined);
         }
         return {
           error: `Failed to upload "${file.name}". Please try again.`,
@@ -185,9 +190,12 @@ export async function saveReviewAction(
     };
   } catch (error) {
     if (uploadedFiles.length > 0) {
-      await supabase.storage
-        .from(bucket)
-        .remove(uploadedFiles.map((u) => u.objectPath));
+      await storage
+        .remove(
+          bucket,
+          uploadedFiles.map((u) => u.objectPath),
+        )
+        .catch(() => undefined);
     }
     if (error instanceof EditorialMutationError) {
       return { error: error.message, fieldErrors: error.fieldErrors };

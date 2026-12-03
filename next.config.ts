@@ -20,6 +20,11 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  output: "standalone",
+  // Disable streaming metadata so Google Scholar (Googlebot), Zotero, Mendeley, and
+  // all academic crawlers receive every Highwire Press <meta name="citation_*"> tag
+  // statically inside <head> on the initial HTML response.
+  htmlLimitedBots: /.*/,
   experimental: {
     serverActions: {
       bodySizeLimit: "25mb",

@@ -2,11 +2,8 @@ import "server-only";
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { createAdminClient } from "@/lib/supabase/admin";
-import {
-  getSupabaseEnvironment,
-  hasSupabaseEnvironment,
-} from "@/lib/supabase/config";
+import { getStorageAdapter } from "@/lib/storage/adapter";
+import { storageBuckets } from "@/lib/storage/paths";
 
 interface ParsedRange {
   start: number;
@@ -176,16 +173,40 @@ export async function serveArticlePdf(
 
   // Strict trust-boundary check: Public article routes must ONLY serve from 'published-articles'.
   // Objects in 'academic-private' or other buckets must NEVER be served publicly.
-  if (!fileBucket || !fileObjectPath || fileBucket !== "published-articles") {
+  if (
+    !fileBucket ||
+    !fileObjectPath ||
+    fileBucket !== storageBuckets.publishedArticleFiles
+  ) {
     return NextResponse.json({ error: "PDF unavailable." }, { status: 404 });
   }
 
+  const adapter = getStorageAdapter();
   const filename = `${article.slug}.pdf`;
-  const totalSize = fileSizeBytes ? Number(fileSizeBytes) : null;
+  let totalSize = fileSizeBytes ? Number(fileSizeBytes) : null;
 
-  // Handle HEAD requests: return exact headers with 0 bytes body, skipping Supabase Storage entirely
+  if (totalSize === null && adapter.driver === "local") {
+    const meta = await adapter.head(fileBucket, fileObjectPath);
+    if (!meta) {
+      return NextResponse.json({ error: "PDF unavailable." }, { status: 404 });
+    }
+    totalSize = meta.sizeBytes;
+  }
+
+  // Handle HEAD requests: return exact headers with 0 bytes body
   const isHead = request?.method?.toUpperCase() === "HEAD";
   if (isHead) {
+    if (adapter.driver === "local") {
+      const meta = await adapter.head(fileBucket, fileObjectPath);
+      if (!meta) {
+        return NextResponse.json(
+          { error: "PDF unavailable." },
+          { status: 404 },
+        );
+      }
+      if (totalSize === null) totalSize = meta.sizeBytes;
+    }
+
     return new Response(null, {
       status: 200,
       headers: {
@@ -226,128 +247,56 @@ export async function serveArticlePdf(
     }
   }
 
-  // Attempt direct public streaming if bucket is public, falling back to admin download
-  let streamResponse: Response | null = null;
-
-  if (hasSupabaseEnvironment() && fileBucket === "published-articles") {
-    try {
-      const { url: supabaseUrl } = getSupabaseEnvironment();
-      const publicUrl = `${supabaseUrl}/storage/v1/object/public/${fileBucket}/${fileObjectPath}`;
-      const upstreamHeaders: Record<string, string> = {};
-      if (parsedRange) {
-        upstreamHeaders["Range"] =
-          `bytes=${parsedRange.start}-${parsedRange.end}`;
-      }
-
-      const upstreamRes = await fetch(publicUrl, {
-        headers: upstreamHeaders,
-        cache: "no-store",
-      });
-
-      if (upstreamRes.ok) {
-        if (upstreamRes.status === 206) {
-          const contentRange =
-            upstreamRes.headers.get("content-range") ||
-            (parsedRange
-              ? `bytes ${parsedRange.start}-${parsedRange.end}/${totalSize}`
-              : undefined);
-          const contentLength =
-            upstreamRes.headers.get("content-length") ||
-            (parsedRange
-              ? String(parsedRange.end - parsedRange.start + 1)
-              : undefined);
-
-          streamResponse = new Response(upstreamRes.body, {
-            status: 206,
-            headers: {
-              ...commonCacheHeaders,
-              "Content-Type": "application/pdf",
-              "Content-Disposition": `inline; filename="${filename}"`,
-              ...(contentRange ? { "Content-Range": contentRange } : {}),
-              ...(contentLength ? { "Content-Length": contentLength } : {}),
-            },
-          });
-        } else if (parsedRange) {
-          // Upstream returned 200 for a range request: slice the buffer in memory
-          const fullBuffer = await upstreamRes.arrayBuffer();
-          const sliced = fullBuffer.slice(
-            parsedRange.start,
-            parsedRange.end + 1,
-          );
-          streamResponse = new Response(sliced, {
-            status: 206,
-            headers: {
-              ...commonCacheHeaders,
-              "Content-Type": "application/pdf",
-              "Content-Disposition": `inline; filename="${filename}"`,
-              "Content-Range": `bytes ${parsedRange.start}-${parsedRange.end}/${totalSize ?? fullBuffer.byteLength}`,
-              "Content-Length": String(sliced.byteLength),
-            },
-          });
-        } else {
-          // Standard 200 response
-          const contentLength =
-            upstreamRes.headers.get("content-length") ||
-            (totalSize !== null ? String(totalSize) : undefined);
-
-          streamResponse = new Response(upstreamRes.body, {
-            status: 200,
-            headers: {
-              ...commonCacheHeaders,
-              "Content-Type": "application/pdf",
-              "Content-Disposition": `inline; filename="${filename}"`,
-              ...(contentLength ? { "Content-Length": contentLength } : {}),
-            },
-          });
-        }
-      }
-    } catch {
-      // Fallback to admin client below
-    }
-  }
-
-  if (streamResponse) {
-    return streamResponse;
-  }
-
-  // Fallback: Admin SDK download strictly for 'published-articles'
-  // Under no circumstances should private files ever be downloaded here
-  if (fileBucket !== "published-articles") {
-    return NextResponse.json({ error: "PDF unavailable." }, { status: 404 });
-  }
-
   try {
-    const supabase = createAdminClient();
-    const { data, error } = await supabase.storage
-      .from(fileBucket)
-      .download(fileObjectPath);
+    const readResult = await adapter.readStream({
+      bucket: fileBucket,
+      objectPath: fileObjectPath,
+      range: parsedRange,
+    });
 
-    if (error || !data) {
+    if (!readResult) {
       return NextResponse.json({ error: "PDF unavailable." }, { status: 404 });
     }
 
-    if (parsedRange) {
-      const arrayBuffer = await data.arrayBuffer();
-      const sliced = arrayBuffer.slice(parsedRange.start, parsedRange.end + 1);
-      return new Response(sliced, {
+    if (readResult.isPartial) {
+      const contentRange =
+        readResult.contentRange ||
+        (parsedRange
+          ? `bytes ${parsedRange.start}-${parsedRange.end}/${readResult.totalSize ?? totalSize ?? "*"}`
+          : undefined);
+      const contentLength =
+        readResult.contentLength !== null
+          ? String(readResult.contentLength)
+          : parsedRange
+            ? String(parsedRange.end - parsedRange.start + 1)
+            : undefined;
+
+      return new Response(readResult.stream, {
         status: 206,
         headers: {
           ...commonCacheHeaders,
           "Content-Type": "application/pdf",
           "Content-Disposition": `inline; filename="${filename}"`,
-          "Content-Range": `bytes ${parsedRange.start}-${parsedRange.end}/${totalSize ?? arrayBuffer.byteLength}`,
-          "Content-Length": String(sliced.byteLength),
+          ...(contentRange ? { "Content-Range": contentRange } : {}),
+          ...(contentLength ? { "Content-Length": contentLength } : {}),
         },
       });
     }
 
-    return new Response(data.stream(), {
+    const contentLength =
+      readResult.contentLength !== null
+        ? String(readResult.contentLength)
+        : totalSize !== null
+          ? String(totalSize)
+          : undefined;
+
+    return new Response(readResult.stream, {
       status: 200,
       headers: {
         ...commonCacheHeaders,
         "Content-Type": "application/pdf",
         "Content-Disposition": `inline; filename="${filename}"`,
-        "Content-Length": String(data.size),
+        ...(contentLength ? { "Content-Length": contentLength } : {}),
       },
     });
   } catch {

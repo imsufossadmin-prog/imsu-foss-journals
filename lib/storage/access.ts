@@ -11,8 +11,51 @@ import {
   createSubmissionObjectPath,
   storageBuckets,
 } from "@/lib/storage/paths";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getStorageAdapter } from "@/lib/storage/adapter";
+import { streamPrivateFileResponse } from "@/lib/storage/private-response";
 import { createClient } from "@/lib/supabase/server";
+
+export async function serveSubmissionFileDownload(
+  submissionFileId: string,
+  expectedSubmissionId?: string,
+): Promise<Response> {
+  const submissionFile = await prisma.submissionFile.findUnique({
+    where: { id: submissionFileId },
+    select: {
+      submissionId: true,
+      type: true,
+      storedFile: {
+        select: {
+          bucket: true,
+          objectPath: true,
+          originalFileName: true,
+          mimeType: true,
+        },
+      },
+    },
+  });
+
+  if (!submissionFile) throw new Error("Submission file not found.");
+  if (
+    expectedSubmissionId &&
+    submissionFile.submissionId !== expectedSubmissionId
+  ) {
+    throw new Error("Submission file not found.");
+  }
+
+  await requireSubmissionFileAccess(
+    submissionFile.submissionId,
+    submissionFile.type,
+  );
+
+  return streamPrivateFileResponse({
+    bucket: submissionFile.storedFile.bucket,
+    objectPath: submissionFile.storedFile.objectPath,
+    originalFileName: submissionFile.storedFile.originalFileName,
+    mimeType: submissionFile.storedFile.mimeType,
+    expiresInSeconds: 60,
+  });
+}
 
 export async function createSubmissionFileDownloadUrl(
   submissionFileId: string,
@@ -40,14 +83,18 @@ export async function createSubmissionFileDownloadUrl(
     submissionFile.type,
   );
 
-  const supabase = createAdminClient();
-  const { data, error } = await supabase.storage
-    .from(submissionFile.storedFile.bucket)
-    .createSignedUrl(submissionFile.storedFile.objectPath, 60);
+  const adapter = getStorageAdapter();
+  const signedUrl = await adapter.createSignedDownloadUrl(
+    submissionFile.storedFile.bucket,
+    submissionFile.storedFile.objectPath,
+    60,
+  );
 
-  if (error) throw error;
+  if (!signedUrl) {
+    throw new Error("Signed download URL unavailable for this storage driver.");
+  }
 
-  return data.signedUrl;
+  return signedUrl;
 }
 
 export async function createSubmissionUploadUrl(input: {

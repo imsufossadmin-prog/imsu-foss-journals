@@ -22,6 +22,7 @@ export default function robots(): MetadataRoute.Robots {
           "/contact",
           "/api/articles/", // Allows Google Scholar & public academic crawlers to stream PDFs
           "/api/issues/", // Allows crawling of public TOC files
+          "/api/media/", // Allows crawling of public cover images & posters
         ],
         disallow: [
           "/admin",

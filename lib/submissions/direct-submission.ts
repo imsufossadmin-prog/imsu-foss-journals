@@ -16,7 +16,7 @@ import {
   validateDetails,
   validateInitialManuscriptFile,
 } from "@/lib/submissions/validation";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getStorageAdapter } from "@/lib/storage/adapter";
 import { normalizeOrcid } from "@/lib/utils/orcid";
 import { handleManuscriptSubmitted } from "@/lib/notifications/event-handlers";
 
@@ -132,20 +132,23 @@ export async function createDirectArticleSubmission(input: {
     originalFileName: input.file.name,
   });
 
-  const supabase = createAdminClient();
+  const storage = getStorageAdapter();
   const fileArrayBuffer = await input.file.arrayBuffer();
   const fileBuffer = Buffer.from(fileArrayBuffer);
 
-  const { error: uploadError } = await supabase.storage
-    .from(bucket)
-    .upload(objectPath, fileBuffer, {
+  try {
+    await storage.upload({
+      bucket,
+      objectPath,
+      body: fileBuffer,
       contentType: input.file.type || "application/octet-stream",
       upsert: false,
     });
-
-  if (uploadError) {
+  } catch (uploadError) {
+    const message =
+      uploadError instanceof Error ? uploadError.message : "Upload failed";
     throw new DirectSubmissionError(
-      `Private file upload failed: ${uploadError.message}. Please try again.`,
+      `Private file upload failed: ${message}. Please try again.`,
     );
   }
 
@@ -247,7 +250,7 @@ export async function createDirectArticleSubmission(input: {
     return { submissionId: submission.id };
   } catch (err: unknown) {
     // Cleanup uploaded storage file if DB write fails
-    await supabase.storage.from(bucket).remove([objectPath]);
+    await storage.remove(bucket, [objectPath]).catch(() => undefined);
     if (err instanceof DirectSubmissionError) throw err;
     const message =
       err instanceof Error

@@ -7,6 +7,7 @@ import { Container } from "@/components/ui/container";
 import { publicSubmissionEntryPath } from "@/lib/auth/submission-entry";
 import { prisma } from "@/lib/db/prisma";
 import { getJournalActivationMap } from "@/lib/editorial/journal-activation";
+import { resolvePublicMediaUrl } from "@/lib/storage/media-url";
 
 import {
   getJournalOrderPriority,
@@ -281,7 +282,11 @@ export default async function Home() {
                     <div className="relative overflow-hidden rounded-[var(--radius-md)] border border-[color:var(--color-border)] bg-black/40 p-2 shadow-xl">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={currentIssueArticle.coverImageUrl}
+                        src={
+                          resolvePublicMediaUrl(
+                            currentIssueArticle.coverImageUrl,
+                          ) ?? currentIssueArticle.coverImageUrl
+                        }
                         alt={currentIssueArticle.title}
                         className="max-h-64 w-auto object-contain"
                       />

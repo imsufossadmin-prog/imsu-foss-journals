@@ -12,8 +12,14 @@ import { formatLongDate } from "@/lib/formatting/dates";
 import { getOrcidUrl } from "@/lib/utils/orcid";
 
 import { buildGoogleScholarMetadata } from "@/lib/metadata/scholar";
+import { resolvePublicMediaUrl } from "@/lib/storage/media-url";
 
 export const revalidate = 86400;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  return [];
+}
 
 const getArticleBySlug = cache(async (articleSlug: string) => {
   return prisma.article.findUnique({
@@ -232,7 +238,10 @@ export default async function PublicArticlePage({
             <div className="my-6 flex max-h-[420px] items-center justify-center overflow-hidden rounded-[var(--radius-lg)] bg-black/40 p-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={article.coverImageUrl}
+                src={
+                  resolvePublicMediaUrl(article.coverImageUrl) ??
+                  article.coverImageUrl
+                }
                 alt={article.title}
                 className="max-h-[380px] w-auto rounded-md object-contain"
               />

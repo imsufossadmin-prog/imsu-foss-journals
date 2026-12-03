@@ -2,7 +2,9 @@
 
 import { getCurrentUser } from "@/lib/auth/authorization";
 import { prisma } from "@/lib/db/prisma";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getStorageAdapter } from "@/lib/storage/adapter";
+import { extractPublishedMediaObjectPath } from "@/lib/storage/media-url";
+import { storageBuckets } from "@/lib/storage/paths";
 import {
   createAnnouncement,
   deleteAnnouncement,
@@ -117,17 +119,10 @@ export async function deleteAnnouncementAction(
       where: { id: announcementId },
       select: { imageUrl: true },
     });
-    if (
-      existing?.imageUrl &&
-      existing.imageUrl.includes("/published-articles/")
-    ) {
-      const match = existing.imageUrl.match(
-        /published-articles\/(announcements\/[^?#]+)/,
-      );
-      if (match?.[1]) {
-        const supabase = createAdminClient();
-        await supabase.storage.from("published-articles").remove([match[1]]);
-      }
+    const objectPath = extractPublishedMediaObjectPath(existing?.imageUrl);
+    if (objectPath && objectPath.startsWith("announcements/")) {
+      const storage = getStorageAdapter();
+      await storage.remove(storageBuckets.publishedArticleFiles, [objectPath]);
     }
   } catch (cleanupErr) {
     console.warn(

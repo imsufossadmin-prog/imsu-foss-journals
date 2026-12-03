@@ -7,6 +7,7 @@ import {
 } from "@/components/public/issue-archive-explorer";
 import { CrawlableArticleDirectory } from "@/components/public/crawlable-article-directory";
 import { prisma } from "@/lib/db/prisma";
+import { resolvePublicMediaUrl } from "@/lib/storage/media-url";
 
 export const revalidate = 3600;
 
@@ -58,7 +59,11 @@ export default async function CurrentIssuePage() {
   const issueGroups: ArchiveIssueGroup[] = [];
   const issueMap = new Map<string, ArchiveIssueGroup>();
 
-  for (const article of publishedArticles) {
+  for (const rawArticle of publishedArticles) {
+    const article = {
+      ...rawArticle,
+      coverImageUrl: resolvePublicMediaUrl(rawArticle.coverImageUrl),
+    };
     const issueId = article.issue.id;
     let group = issueMap.get(issueId);
     if (!group) {

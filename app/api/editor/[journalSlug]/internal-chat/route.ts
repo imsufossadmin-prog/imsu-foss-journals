@@ -12,7 +12,7 @@ import {
   storageBuckets,
 } from "@/lib/storage/paths";
 import { matchesUploadSignature } from "@/lib/submissions/validation";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getStorageAdapter } from "@/lib/storage/adapter";
 
 export const runtime = "nodejs";
 
@@ -131,7 +131,7 @@ export async function POST(
   }> = [];
 
   const bucket = storageBuckets.privateAcademicFiles;
-  const supabase = createAdminClient();
+  const storage = getStorageAdapter();
 
   if (filesToUpload.length > 0) {
     for (const file of filesToUpload) {
@@ -140,15 +140,23 @@ export async function POST(
         originalFileName: file.name,
       });
 
-      const { error: uploadError } = await supabase.storage
-        .from(bucket)
-        .upload(objectPath, file, { contentType: file.type, upsert: false });
-
-      if (uploadError) {
+      const fileBuffer = Buffer.from(await file.arrayBuffer());
+      try {
+        await storage.upload({
+          bucket,
+          objectPath,
+          body: fileBuffer,
+          contentType: file.type,
+          upsert: false,
+        });
+      } catch {
         if (uploadedFiles.length > 0) {
-          await supabase.storage
-            .from(bucket)
-            .remove(uploadedFiles.map((u) => u.objectPath));
+          await storage
+            .remove(
+              bucket,
+              uploadedFiles.map((u) => u.objectPath),
+            )
+            .catch(() => undefined);
         }
         return NextResponse.json(
           { error: "Failed to upload file attachment. Please try again." },
@@ -176,9 +184,12 @@ export async function POST(
     return NextResponse.json({ ok: true, messageId: message.id });
   } catch (error) {
     if (uploadedFiles.length > 0) {
-      await supabase.storage
-        .from(bucket)
-        .remove(uploadedFiles.map((u) => u.objectPath));
+      await storage
+        .remove(
+          bucket,
+          uploadedFiles.map((u) => u.objectPath),
+        )
+        .catch(() => undefined);
     }
     return NextResponse.json(
       {

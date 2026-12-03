@@ -6,6 +6,7 @@ import { IssueArchiveExplorer } from "@/components/public/issue-archive-explorer
 import { CrawlableArticleDirectory } from "@/components/public/crawlable-article-directory";
 import { prisma } from "@/lib/db/prisma";
 import { getJournalActivationMap } from "@/lib/editorial/journal-activation";
+import { resolvePublicMediaUrl } from "@/lib/storage/media-url";
 
 import {
   getJournalDbSlugs,
@@ -59,7 +60,9 @@ export default async function ArchivesPage({
       return a.name.localeCompare(b.name);
     });
 
-  const activeJournalSlugs = activeJournals.map((j) => j.slug);
+  const activeJournalSlugs = Array.from(
+    new Set(activeJournals.flatMap((j) => getJournalDbSlugs(j.slug))),
+  );
   const journalDbSlugs = journal ? getJournalDbSlugs(journal) : [];
 
   const articles = await prisma.article.findMany({
@@ -132,8 +135,13 @@ export default async function ArchivesPage({
     ? activeJournals.find((j) => journalDbSlugs.includes(j.slug))
     : undefined;
 
+  const resolvedArticles = articles.map((article) => ({
+    ...article,
+    coverImageUrl: resolvePublicMediaUrl(article.coverImageUrl),
+  }));
+
   // Group articles by issue for Issue Collection Mode
-  type PublishedArticle = (typeof articles)[0];
+  type PublishedArticle = (typeof resolvedArticles)[0];
   type IssueGroup = {
     issue: PublishedArticle["issue"];
     coverImageUrl: string | null;
@@ -144,7 +152,7 @@ export default async function ArchivesPage({
   const issueMap = new Map<string, IssueGroup>();
 
   if (!isSearchMode) {
-    for (const article of articles) {
+    for (const article of resolvedArticles) {
       const issueId = article.issue.id;
       let group = issueMap.get(issueId);
       if (!group) {
@@ -297,7 +305,7 @@ export default async function ArchivesPage({
                 </Link>
               </div>
 
-              {articles.map((article) => (
+              {resolvedArticles.map((article) => (
                 <article
                   key={article.id}
                   className="rounded-[var(--radius-lg)] border border-[color:var(--color-border)] bg-[color:var(--color-surface-raised)] p-6 transition hover:border-[color:var(--color-accent)]"
@@ -363,7 +371,7 @@ export default async function ArchivesPage({
                           <span>→</span>
                         </Link>
                         <a
-                          href={`/api/articles/${article.slug}/pdf`}
+                          href={`/articles/${article.slug}/${article.slug}.pdf`}
                           download
                           className="button-secondary inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold"
                         >

@@ -119,7 +119,7 @@ export function buildGoogleScholarMetadata(
         .toISOString()
         .split("T")[0]
         .replaceAll("-", "/")
-    : new Date().toISOString().split("T")[0].replaceAll("-", "/");
+    : String(article.issue.volume.year);
 
   // Google Scholar Subdirectory Rule: PDF must be on same host and in same subdirectory as HTML abstract
   const canonicalUrl = `${cleanBaseUrl}/articles/${article.slug}`;
@@ -135,6 +135,8 @@ export function buildGoogleScholarMetadata(
     citation_title: article.title,
     citation_publication_date: pubDate,
     citation_journal_title: journalName,
+    citation_publisher: "Faculty of Social Sciences, Imo State University",
+    citation_language: "en",
     citation_volume: String(article.issue.volume.number),
     citation_issue: String(article.issue.number),
     citation_pdf_url: pdfUrl,

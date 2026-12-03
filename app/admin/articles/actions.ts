@@ -21,7 +21,8 @@ import {
   reopenIssue,
   publishIssueTOC,
 } from "@/lib/editorial/issue-mutations";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getStorageAdapter } from "@/lib/storage/adapter";
+import { storageBuckets } from "@/lib/storage/paths";
 
 export type AdminArticleFormState = {
   error?: string;
@@ -188,30 +189,30 @@ export async function createDirectLegacyArticleAction(
       : [{ fullName: user.displayName }];
   }
 
-  const supabase = createAdminClient();
+  const storage = getStorageAdapter();
 
   let pdfPath = "";
   let coverImagePath = "";
   let coverImageUrl: string | null = null;
 
   try {
-    // Upload manuscript PDF to Supabase Storage
+    // Upload manuscript PDF to configured storage adapter
     const pdfArrayBuffer = await manuscriptPdf.arrayBuffer();
     const pdfBuffer = Buffer.from(pdfArrayBuffer);
     const pdfFileName = manuscriptPdf.name.replace(/[^a-zA-Z0-9.-]/g, "_");
     pdfPath = `published-legacy/${journalSlug}/${Date.now()}_${pdfFileName}`;
 
-    const { error: pdfUploadError } = await supabase.storage
-      .from("published-articles")
-      .upload(pdfPath, pdfBuffer, {
+    try {
+      await storage.upload({
+        bucket: storageBuckets.publishedArticleFiles,
+        objectPath: pdfPath,
+        body: pdfBuffer,
         contentType: manuscriptPdf.type || "application/pdf",
         upsert: true,
-        duplex: "half",
       });
-
-    if (pdfUploadError) {
+    } catch (pdfUploadError) {
       return {
-        error: `Failed to upload manuscript PDF: ${pdfUploadError.message}`,
+        error: `Failed to upload manuscript PDF: ${pdfUploadError instanceof Error ? pdfUploadError.message : String(pdfUploadError)}`,
       };
     }
 
@@ -222,20 +223,21 @@ export async function createDirectLegacyArticleAction(
       const imgFileName = coverImageFile.name.replace(/[^a-zA-Z0-9.-]/g, "_");
       const imgPath = `published-covers/${journalSlug}/${Date.now()}_${imgFileName}`;
 
-      const { error: imgError } = await supabase.storage
-        .from("published-articles")
-        .upload(imgPath, imgBuffer, {
+      try {
+        await storage.upload({
+          bucket: storageBuckets.publishedArticleFiles,
+          objectPath: imgPath,
+          body: imgBuffer,
           contentType: coverImageFile.type || "image/jpeg",
           upsert: true,
-          duplex: "half",
         });
-
-      if (!imgError) {
         coverImagePath = imgPath;
-        const { data: publicUrlData } = supabase.storage
-          .from("published-articles")
-          .getPublicUrl(imgPath);
-        coverImageUrl = publicUrlData.publicUrl;
+        coverImageUrl = storage.getPublicUrl(
+          storageBuckets.publishedArticleFiles,
+          imgPath,
+        );
+      } catch {
+        // Cover upload failure is non-blocking for legacy publication
       }
     }
   } catch (err: unknown) {
@@ -262,7 +264,7 @@ export async function createDirectLegacyArticleAction(
       publishedAt,
       issueOrder,
       manuscriptFile: {
-        bucket: "published-articles",
+        bucket: storageBuckets.publishedArticleFiles,
         objectPath: pdfPath,
         originalFileName: manuscriptPdf.name,
         sizeBytes: manuscriptPdf.size,
@@ -274,10 +276,17 @@ export async function createDirectLegacyArticleAction(
   } catch (err: unknown) {
     const uploadedPaths = [pdfPath, coverImagePath].filter(Boolean);
     if (uploadedPaths.length > 0) {
-      const { error } = await supabase.storage
-        .from("published-articles")
-        .remove(uploadedPaths);
-      if (error) console.error("Legacy upload cleanup failed:", error.message);
+      try {
+        await storage.remove(
+          storageBuckets.publishedArticleFiles,
+          uploadedPaths,
+        );
+      } catch (cleanupErr) {
+        console.error(
+          "Legacy upload cleanup failed:",
+          cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+        );
+      }
     }
     let message = "Failed to publish legacy manuscript. Please try again.";
     if (err instanceof Error) {
@@ -570,7 +579,7 @@ export async function updateArticleAction(
     return { error: "At least one author name is required." };
   }
 
-  const supabase = createAdminClient();
+  const storage = getStorageAdapter();
   let pdfPath = "";
   let coverImagePath = "";
   let coverImageUrl: string | undefined = undefined;
@@ -583,16 +592,17 @@ export async function updateArticleAction(
       const pdfFileName = manuscriptPdf.name.replace(/[^a-zA-Z0-9.-]/g, "_");
       pdfPath = `published-legacy/${journal.slug}/${Date.now()}_${pdfFileName}`;
 
-      const { error: pdfUploadError } = await supabase.storage
-        .from("published-articles")
-        .upload(pdfPath, pdfBuffer, {
+      try {
+        await storage.upload({
+          bucket: storageBuckets.publishedArticleFiles,
+          objectPath: pdfPath,
+          body: pdfBuffer,
           contentType: manuscriptPdf.type || "application/pdf",
           upsert: true,
         });
-
-      if (pdfUploadError) {
+      } catch (pdfUploadError) {
         return {
-          error: `Failed to upload manuscript PDF: ${pdfUploadError.message}`,
+          error: `Failed to upload manuscript PDF: ${pdfUploadError instanceof Error ? pdfUploadError.message : String(pdfUploadError)}`,
         };
       }
     }
@@ -604,19 +614,21 @@ export async function updateArticleAction(
       const imgFileName = coverImageFile.name.replace(/[^a-zA-Z0-9.-]/g, "_");
       const imgPath = `published-covers/${journal.slug}/${Date.now()}_${imgFileName}`;
 
-      const { error: imgError } = await supabase.storage
-        .from("published-articles")
-        .upload(imgPath, imgBuffer, {
+      try {
+        await storage.upload({
+          bucket: storageBuckets.publishedArticleFiles,
+          objectPath: imgPath,
+          body: imgBuffer,
           contentType: coverImageFile.type || "image/jpeg",
           upsert: true,
         });
-
-      if (!imgError) {
         coverImagePath = imgPath;
-        const { data: publicUrlData } = supabase.storage
-          .from("published-articles")
-          .getPublicUrl(imgPath);
-        coverImageUrl = publicUrlData.publicUrl;
+        coverImageUrl = storage.getPublicUrl(
+          storageBuckets.publishedArticleFiles,
+          imgPath,
+        );
+      } catch {
+        // Cover upload failure is non-blocking
       }
     }
   } catch (err: unknown) {
@@ -648,7 +660,7 @@ export async function updateArticleAction(
       manuscriptFile:
         pdfPath && manuscriptPdf
           ? {
-              bucket: "published-articles",
+              bucket: storageBuckets.publishedArticleFiles,
               objectPath: pdfPath,
               originalFileName: manuscriptPdf.name,
               sizeBytes: manuscriptPdf.size,
@@ -661,10 +673,17 @@ export async function updateArticleAction(
   } catch (err: unknown) {
     const uploadedPaths = [pdfPath, coverImagePath].filter(Boolean);
     if (uploadedPaths.length > 0) {
-      const { error } = await supabase.storage
-        .from("published-articles")
-        .remove(uploadedPaths);
-      if (error) console.error("Update storage cleanup failed:", error.message);
+      try {
+        await storage.remove(
+          storageBuckets.publishedArticleFiles,
+          uploadedPaths,
+        );
+      } catch (cleanupErr) {
+        console.error(
+          "Update storage cleanup failed:",
+          cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+        );
+      }
     }
     let message = "Failed to update article. Please try again.";
     if (err instanceof Error) {

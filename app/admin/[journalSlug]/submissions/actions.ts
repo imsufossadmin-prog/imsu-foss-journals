@@ -22,7 +22,7 @@ import {
   RequestMutationError,
 } from "@/lib/requests/mutations";
 import { createArticleObjectPath, storageBuckets } from "@/lib/storage/paths";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getStorageAdapter } from "@/lib/storage/adapter";
 import type { ActionState } from "@/lib/submissions/types";
 import { invalidateArticlePublicCaches } from "@/lib/editorial/cache-invalidation";
 
@@ -182,17 +182,24 @@ export async function correctionAction(
 
   const uploadedPaths: string[] = [];
   const bucket = storageBuckets.privateAcademicFiles;
-  const supabase = createAdminClient();
+  const storage = getStorageAdapter();
 
   try {
     const attachmentsMetadata = [];
     for (const file of files) {
       const objectPath = `editorial/${journal.id}/${submissionId}/corrections/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const { error } = await supabase.storage
-        .from(bucket)
-        .upload(objectPath, bytes, { contentType: file.type, upsert: false });
-      if (error) throw new Error("Correction attachment upload failed.");
+      try {
+        await storage.upload({
+          bucket,
+          objectPath,
+          body: bytes,
+          contentType: file.type,
+          upsert: false,
+        });
+      } catch {
+        throw new Error("Correction attachment upload failed.");
+      }
       uploadedPaths.push(objectPath);
       attachmentsMetadata.push({
         bucket,
@@ -215,7 +222,7 @@ export async function correctionAction(
     return { message: "Correction request sent to the author." } as ActionState;
   } catch (error) {
     if (uploadedPaths.length > 0) {
-      await supabase.storage.from(bucket).remove(uploadedPaths);
+      await storage.remove(bucket, uploadedPaths).catch(() => undefined);
     }
     return errorState(error);
   }
@@ -372,7 +379,7 @@ export async function publishArticleAction(
         }
       | undefined = undefined;
 
-    const supabase = createAdminClient();
+    const storage = getStorageAdapter();
 
     // 1. Handle Final Production File
     const prodFile = formData.get("productionFile");
@@ -402,16 +409,18 @@ export async function publishArticleAction(
         originalFileName: prodFile.name,
       });
 
-      const { error: uploadErr } = await supabase.storage
-        .from(storageBuckets.publishedArticleFiles)
-        .upload(path, bytes, {
+      try {
+        await storage.upload({
+          bucket: storageBuckets.publishedArticleFiles,
+          objectPath: path,
+          body: bytes,
           contentType: prodFile.type || "application/octet-stream",
           upsert: true,
-          duplex: "half",
         });
-
-      if (uploadErr) {
-        throw new Error(`Production file upload failed: ${uploadErr.message}`);
+      } catch (uploadErr) {
+        throw new Error(
+          `Production file upload failed: ${uploadErr instanceof Error ? uploadErr.message : String(uploadErr)}`,
+        );
       }
 
       productionObjectPath = path;
@@ -434,20 +443,19 @@ export async function publishArticleAction(
         originalFileName: coverFile.name,
       });
 
-      const { error: coverErr } = await supabase.storage
-        .from(storageBuckets.publishedArticleFiles)
-        .upload(path, bytes, {
+      try {
+        await storage.upload({
+          bucket: storageBuckets.publishedArticleFiles,
+          objectPath: path,
+          body: bytes,
           contentType: coverFile.type || "image/jpeg",
           upsert: true,
-          duplex: "half",
         });
-
-      if (!coverErr) {
         coverObjectPath = path;
-        const { data } = supabase.storage
-          .from(storageBuckets.publishedArticleFiles)
-          .getPublicUrl(path);
-        coverImageUrl = data.publicUrl;
+        coverImageUrl = storage.getPublicUrl(
+          storageBuckets.publishedArticleFiles,
+          path,
+        );
         coverFileData = {
           bucket: storageBuckets.publishedArticleFiles,
           objectPath: path,
@@ -455,6 +463,8 @@ export async function publishArticleAction(
           mimeType: coverFile.type || "image/jpeg",
           sizeBytes: coverFile.size,
         };
+      } catch {
+        // Cover upload failure is non-blocking
       }
     }
 
@@ -489,16 +499,14 @@ export async function publishArticleAction(
       revalidatePath("/admin/articles");
     }
   } catch (error) {
-    const supabase = createAdminClient();
-    if (productionObjectPath) {
-      await supabase.storage
-        .from(storageBuckets.publishedArticleFiles)
-        .remove([productionObjectPath]);
-    }
-    if (coverObjectPath) {
-      await supabase.storage
-        .from(storageBuckets.publishedArticleFiles)
-        .remove([coverObjectPath]);
+    const storage = getStorageAdapter();
+    const toRemove = [productionObjectPath, coverObjectPath].filter(
+      (p): p is string => Boolean(p),
+    );
+    if (toRemove.length > 0) {
+      await storage
+        .remove(storageBuckets.publishedArticleFiles, toRemove)
+        .catch(() => undefined);
     }
     return errorState(error);
   }

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { getJournalDbSlugs } from "@/lib/editorial/editorial-board-data";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getStorageAdapter } from "@/lib/storage/adapter";
 import { normalizeOrcid } from "@/lib/utils/orcid";
 
 export type DirectLegacyArticleInput = {
@@ -215,7 +215,7 @@ export async function deleteArticle(
   if (!article) throw new Error("Article unavailable.");
 
   if (article.files.length > 0) {
-    const supabase = createAdminClient();
+    const storage = getStorageAdapter();
     const byBucket = new Map<string, Array<{ objectPath: string }>>();
     for (const { storedFile } of article.files) {
       const files = byBucket.get(storedFile.bucket) ?? [];
@@ -223,10 +223,12 @@ export async function deleteArticle(
       byBucket.set(storedFile.bucket, files);
     }
     for (const [bucket, files] of byBucket) {
-      const { error } = await supabase.storage
-        .from(bucket)
-        .remove(files.map(({ objectPath }) => objectPath));
-      if (error) {
+      try {
+        await storage.remove(
+          bucket,
+          files.map(({ objectPath }) => objectPath),
+        );
+      } catch {
         throw new Error("Article files could not be removed.");
       }
     }
@@ -466,10 +468,10 @@ export async function updateDirectLegacyArticle(
   // Cleanup old storage file if replaced
   if (oldStoredFileToDelete) {
     try {
-      const supabase = createAdminClient();
-      await supabase.storage
-        .from(oldStoredFileToDelete.bucket)
-        .remove([oldStoredFileToDelete.objectPath]);
+      const storage = getStorageAdapter();
+      await storage.remove(oldStoredFileToDelete.bucket, [
+        oldStoredFileToDelete.objectPath,
+      ]);
       await prisma.storedFile.delete({
         where: { id: oldStoredFileToDelete.id },
       });

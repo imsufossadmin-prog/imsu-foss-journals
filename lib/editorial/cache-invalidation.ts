@@ -36,6 +36,7 @@ export function invalidateArticlePublicCaches(
     revalidatePath("/");
     revalidatePath("/current-issue");
     revalidatePath("/archives");
+    revalidatePath("/sitemap.xml");
     revalidatePath("/admin/articles");
 
     if (options.journalSlug) {

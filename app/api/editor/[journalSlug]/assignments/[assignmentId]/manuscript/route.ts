@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { requireJournalWorkspace } from "@/lib/auth/workspace-context";
 import { prisma } from "@/lib/db/prisma";
-import { createClient } from "@/lib/supabase/server";
+import { streamPrivateFileResponse } from "@/lib/storage/private-response";
 
 export async function GET(
   _request: Request,
@@ -28,7 +28,12 @@ export async function GET(
           submissionVersion: {
             select: {
               manuscriptStoredFile: {
-                select: { bucket: true, objectPath: true },
+                select: {
+                  bucket: true,
+                  objectPath: true,
+                  originalFileName: true,
+                  mimeType: true,
+                },
               },
             },
           },
@@ -43,15 +48,13 @@ export async function GET(
     );
   }
   const file = assignment.reviewRound.submissionVersion.manuscriptStoredFile;
-  const supabase = await createClient();
-  const { data, error } = await supabase.storage
-    .from(file.bucket)
-    .createSignedUrl(file.objectPath, 60);
-  if (error) {
-    return NextResponse.json(
-      { error: "Manuscript unavailable." },
-      { status: 404 },
-    );
-  }
-  return NextResponse.redirect(data.signedUrl);
+
+  return streamPrivateFileResponse({
+    bucket: file.bucket,
+    objectPath: file.objectPath,
+    originalFileName: file.originalFileName,
+    mimeType: file.mimeType,
+    expiresInSeconds: 60,
+    notFoundMessage: "Manuscript unavailable.",
+  });
 }

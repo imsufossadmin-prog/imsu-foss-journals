@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { createSubmissionFileDownloadUrl } from "@/lib/storage/access";
+import { serveSubmissionFileDownload } from "@/lib/storage/access";
 
 export async function GET(
   _request: Request,
@@ -12,11 +12,7 @@ export async function GET(
 ) {
   const { submissionId, submissionFileId } = await params;
   try {
-    const signedUrl = await createSubmissionFileDownloadUrl(
-      submissionFileId,
-      submissionId,
-    );
-    return NextResponse.redirect(signedUrl);
+    return await serveSubmissionFileDownload(submissionFileId, submissionId);
   } catch {
     return NextResponse.json({ error: "File unavailable." }, { status: 404 });
   }

@@ -16,7 +16,7 @@ import {
   createSubmissionObjectPath,
   storageBuckets,
 } from "@/lib/storage/paths";
-import { createClient } from "@/lib/supabase/server";
+import { getStorageAdapter } from "@/lib/storage/adapter";
 
 export const runtime = "nodejs";
 
@@ -101,20 +101,25 @@ export async function POST(
         ]
       : []),
   ];
-  const supabase = await createClient();
+  const storage = getStorageAdapter();
   const uploaded: string[] = [];
   try {
     for (const [index, file] of [
       manuscriptFile,
       ...(responseFile ? [responseFile] : []),
     ].entries()) {
-      const { error } = await supabase.storage
-        .from(bucket)
-        .upload(paths[index], file, {
+      const fileBuffer = Buffer.from(await file.arrayBuffer());
+      try {
+        await storage.upload({
+          bucket,
+          objectPath: paths[index],
+          body: fileBuffer,
           contentType: file.type,
           upsert: false,
         });
-      if (error) throw new Error("UPLOAD_FAILED");
+      } catch {
+        throw new Error("UPLOAD_FAILED");
+      }
       uploaded.push(paths[index]);
     }
     const metadata = (file: File, objectPath: string) => ({
@@ -136,7 +141,9 @@ export async function POST(
       versionNumber: version.versionNumber,
     });
   } catch (error) {
-    if (uploaded.length) await supabase.storage.from(bucket).remove(uploaded);
+    if (uploaded.length) {
+      await storage.remove(bucket, uploaded).catch(() => undefined);
+    }
     const message =
       error instanceof EditorialMutationError
         ? error.message

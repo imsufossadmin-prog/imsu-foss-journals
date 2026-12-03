@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/authorization";
 import { checkInternalChatAccess } from "@/lib/editorial/internal-chat";
 import { prisma } from "@/lib/db/prisma";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { streamPrivateFileResponse } from "@/lib/storage/private-response";
 
 export async function GET(
   _request: Request,
@@ -25,7 +25,14 @@ export async function GET(
     select: {
       id: true,
       message: { select: { journalId: true } },
-      storedFile: { select: { bucket: true, objectPath: true } },
+      storedFile: {
+        select: {
+          bucket: true,
+          objectPath: true,
+          originalFileName: true,
+          mimeType: true,
+        },
+      },
     },
   });
 
@@ -44,17 +51,13 @@ export async function GET(
     );
   }
 
-  const supabase = createAdminClient();
-  const { data, error } = await supabase.storage
-    .from(attachment.storedFile.bucket)
-    .createSignedUrl(attachment.storedFile.objectPath, 120);
-
-  if (error || !data?.signedUrl) {
-    return NextResponse.json(
-      { error: "File download unavailable." },
-      { status: 502 },
-    );
-  }
-
-  return NextResponse.redirect(data.signedUrl);
+  return streamPrivateFileResponse({
+    bucket: attachment.storedFile.bucket,
+    objectPath: attachment.storedFile.objectPath,
+    originalFileName: attachment.storedFile.originalFileName,
+    mimeType: attachment.storedFile.mimeType,
+    expiresInSeconds: 120,
+    notFoundMessage: "File download unavailable.",
+    errorStatus: 502,
+  });
 }
