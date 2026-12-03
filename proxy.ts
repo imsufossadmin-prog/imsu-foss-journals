@@ -1,9 +1,9 @@
 import type { NextRequest } from "next/server";
 
-import { updateSession } from "@/lib/supabase/proxy";
+import { handleAuthProxy } from "@/lib/auth/proxy";
 
 export async function proxy(request: NextRequest) {
-  return updateSession(request);
+  return handleAuthProxy(request);
 }
 
 export const config = {
@@ -18,6 +18,7 @@ export const config = {
     "/unauthorized/:path*",
     "/submit/:path*",
     "/notifications/:path*",
+    "/api/auth/:path*",
     "/api/author/:path*",
     "/api/admin/:path*",
     "/api/editor/:path*",

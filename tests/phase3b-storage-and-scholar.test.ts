@@ -25,7 +25,7 @@ import {
   resolvePublicMediaUrl,
 } from "@/lib/storage/media-url";
 import { streamPrivateFileResponse } from "@/lib/storage/private-response";
-import { shouldRefreshSupabaseSession } from "@/lib/supabase/proxy";
+import { isAuthSessionPath } from "@/lib/auth/proxy";
 
 async function readWebStream(
   stream: ReadableStream<Uint8Array>,
@@ -349,7 +349,7 @@ describe("Phase 3B: Storage Adapter, Public Media, and Google Scholar Crawlabili
       assert.equal(nextConfig.htmlLimitedBots.test("curl/8.4.0"), true);
     });
 
-    it("skips Supabase session refresh on public crawlable routes and refreshes only authenticated routes", () => {
+    it("skips auth session handling on public crawlable routes and matches only authenticated routes", () => {
       const publicPaths = [
         "/",
         "/articles/ajsbs-v16-i6-1-sample",
@@ -369,9 +369,9 @@ describe("Phase 3B: Storage Adapter, Public Media, and Google Scholar Crawlabili
       ];
       for (const p of publicPaths) {
         assert.equal(
-          shouldRefreshSupabaseSession(p),
+          isAuthSessionPath(p),
           false,
-          `Expected public route ${p} to skip auth session refresh`,
+          `Expected public route ${p} to skip auth session handling`,
         );
       }
 
@@ -383,14 +383,15 @@ describe("Phase 3B: Storage Adapter, Public Media, and Google Scholar Crawlabili
         "/editor/ajsbs",
         "/login",
         "/auth/callback",
+        "/api/auth/callback/google",
         "/api/requests/req-1/attachments",
         "/api/notifications",
       ];
       for (const p of authPaths) {
         assert.equal(
-          shouldRefreshSupabaseSession(p),
+          isAuthSessionPath(p),
           true,
-          `Expected auth route ${p} to refresh session`,
+          `Expected auth route ${p} to match auth session path`,
         );
       }
     });

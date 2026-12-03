@@ -15,11 +15,13 @@ test("Manuscript Deletion: complete relationship graph deletion with review roun
     where: {
       globalRoles: { some: { role: "SUPER_ADMIN" } },
     },
+    select: { id: true },
   });
   assert.ok(superAdmin, "Super Admin user should exist");
 
   const author = await prisma.user.findFirst({
     where: { isActive: true },
+    select: { id: true },
   });
   assert.ok(author, "Author user should exist");
 

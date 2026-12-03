@@ -6,8 +6,10 @@ import type {
   SubmissionFileType,
 } from "@prisma/client";
 import { cache } from "react";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { auth } from "@/lib/auth";
 import {
   canAccessApplicationArea,
   hasGlobalRole,
@@ -21,8 +23,6 @@ import {
 } from "@/lib/auth/access-queries";
 import { isBreakGlassSuperAdminEmail } from "@/lib/auth/provisioning";
 import { prisma } from "@/lib/db/prisma";
-import { SupabaseConfigurationError } from "@/lib/supabase/config";
-import { createClient } from "@/lib/supabase/server";
 
 const applicationUserInclude = {
   globalRoles: true,
@@ -45,77 +45,83 @@ const applicationUserInclude = {
 } as const;
 
 export const getCurrentUser = cache(async () => {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user: authUser },
-      error,
-    } = await supabase.auth.getUser();
+  const session = await auth.api.getSession({
+    headers: await headers(),
+  });
 
-    if (error || !authUser?.id) return null;
+  if (!session?.user?.id) return null;
 
-    const userId = authUser.id;
-    const userEmail = authUser.email ?? null;
+  const userId = session.user.id;
+  const userEmail = session.user.email?.trim().toLowerCase() ?? null;
 
-    let user = await prisma.user.findUnique({
-      where: { id: userId },
+  let user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: applicationUserInclude,
+  });
+
+  if (userEmail && isBreakGlassSuperAdminEmail(userEmail)) {
+    if (
+      !user ||
+      !user.isActive ||
+      !user.globalRoles.some((gr) => gr.role === "SUPER_ADMIN") ||
+      !user.globalRoles.some((gr) => gr.role === "AUTHOR")
+    ) {
+      await prisma.user.upsert({
+        where: { id: userId },
+        update: { email: userEmail, emailVerified: true, isActive: true },
+        create: {
+          id: userId,
+          email: userEmail,
+          displayName: session.user.name?.trim() || "Super Admin",
+          emailVerified: true,
+          isActive: true,
+        },
+      });
+
+      await prisma.userGlobalRole.upsert({
+        where: { userId_role: { userId, role: "AUTHOR" } },
+        update: {},
+        create: { userId, role: "AUTHOR" },
+      });
+
+      await prisma.userGlobalRole.upsert({
+        where: { userId_role: { userId, role: "SUPER_ADMIN" } },
+        update: {},
+        create: { userId, role: "SUPER_ADMIN" },
+      });
+
+      const refreshed = await prisma.user.findUnique({
+        where: { id: userId },
+        include: applicationUserInclude,
+      });
+      if (refreshed) return { ...refreshed, email: userEmail };
+    }
+  } else if (!user) {
+    const { provisionAuthenticatedUser } =
+      await import("@/lib/auth/provisioning");
+    user = await provisionAuthenticatedUser({
+      id: userId,
+      email: userEmail,
+      name: session.user.name,
+    });
+  } else if (!user.globalRoles.some((gr) => gr.role === "AUTHOR")) {
+    await prisma.userGlobalRole.upsert({
+      where: { userId_role: { userId: user.id, role: "AUTHOR" } },
+      update: {},
+      create: { userId: user.id, role: "AUTHOR" },
+    });
+    user = await prisma.user.findUnique({
+      where: { id: user.id },
       include: applicationUserInclude,
     });
-
-    if (userEmail && isBreakGlassSuperAdminEmail(userEmail)) {
-      if (
-        !user ||
-        !user.isActive ||
-        !user.globalRoles.some((gr) => gr.role === "SUPER_ADMIN")
-      ) {
-        await prisma.user.upsert({
-          where: { id: userId },
-          update: { email: userEmail, isActive: true },
-          create: {
-            id: userId,
-            email: userEmail,
-            displayName:
-              authUser.user_metadata?.full_name ??
-              authUser.user_metadata?.name ??
-              "Super Admin",
-            isActive: true,
-          },
-        });
-
-        await prisma.userGlobalRole.upsert({
-          where: { userId_role: { userId, role: "AUTHOR" } },
-          update: {},
-          create: { userId, role: "AUTHOR" },
-        });
-
-        await prisma.userGlobalRole.upsert({
-          where: { userId_role: { userId, role: "SUPER_ADMIN" } },
-          update: {},
-          create: { userId, role: "SUPER_ADMIN" },
-        });
-
-        const refreshed = await prisma.user.findUnique({
-          where: { id: userId },
-          include: applicationUserInclude,
-        });
-        if (refreshed) return { ...refreshed, email: userEmail };
-      }
-    } else if (!user) {
-      const { provisionAuthenticatedUser } =
-        await import("@/lib/auth/provisioning");
-      user = await provisionAuthenticatedUser(authUser);
-    }
-
-    if (!user) return null;
-
-    return {
-      ...user,
-      email: userEmail,
-    };
-  } catch (error) {
-    if (error instanceof SupabaseConfigurationError) return null;
-    throw error;
   }
+
+  if (!user) return null;
+
+  return {
+    ...user,
+    email: userEmail ?? user.email,
+  };
 });
 
 export async function requireAuthenticatedUser() {

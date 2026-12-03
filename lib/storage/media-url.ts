@@ -8,7 +8,8 @@ export function getStorageDriver(override?: string | null): StorageDriver {
   const raw = (override ?? process.env.STORAGE_DRIVER ?? "")
     .trim()
     .toLowerCase();
-  return raw === "local" ? "local" : "supabase";
+  if (raw === "supabase") return "supabase";
+  return "local";
 }
 
 export function encodeStorageObjectPath(objectPath: string): string {

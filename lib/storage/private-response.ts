@@ -43,11 +43,8 @@ function sanitizeDownloadFilename(
 }
 
 /**
- * Serves an already-authorized private file.
- * - Under `STORAGE_DRIVER="supabase"`: preserves short-lived signed URL redirect via Admin client
- *   (avoiding split-brain user-JWT Storage RLS dependencies).
- * - Under `STORAGE_DRIVER="local"`: streams bytes directly from `LOCAL_STORAGE_ROOT` with
- *   `Cache-Control: private, no-store` and safe `Content-Disposition`.
+ * Serves an already-authorized private file directly from `LOCAL_STORAGE_ROOT`
+ * with `Cache-Control: private, no-store` and safe `Content-Disposition`.
  */
 export async function streamPrivateFileResponse(input: {
   bucket: string;
@@ -60,21 +57,6 @@ export async function streamPrivateFileResponse(input: {
 }): Promise<Response> {
   const adapter = getStorageAdapter();
   const notFoundMessage = input.notFoundMessage ?? "File unavailable.";
-
-  if (adapter.driver === "supabase") {
-    const signedUrl = await adapter.createSignedDownloadUrl(
-      input.bucket,
-      input.objectPath,
-      input.expiresInSeconds ?? 60,
-    );
-    if (!signedUrl) {
-      return NextResponse.json(
-        { error: notFoundMessage },
-        { status: input.errorStatus ?? 404 },
-      );
-    }
-    return NextResponse.redirect(signedUrl);
-  }
 
   const readResult = await adapter.readStream({
     bucket: input.bucket,

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
-import { createClient } from "@supabase/supabase-js";
+import { getStorageAdapter } from "@/lib/storage/adapter";
 
 // Polyfill WebSocket if missing in Node runtime environment
 if (
@@ -29,21 +29,11 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY;
-
-if (!supabaseUrl || !supabaseSecretKey) {
-  console.error("❌ Missing Supabase credentials in environment.");
-  process.exit(1);
-}
-
 const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: databaseUrl }),
 });
 
-const supabase = createClient(supabaseUrl, supabaseSecretKey, {
-  auth: { autoRefreshToken: false, persistSession: false },
-});
+const storage = getStorageAdapter();
 
 // Types
 export interface ParsedIssueFolder {
@@ -418,18 +408,20 @@ async function main() {
     if (fs.existsSync(coverPath)) {
       const coverBuffer = fs.readFileSync(coverPath);
       const coverStoragePath = `published-covers/ajsbs/v${issue.volume}-i${issue.issueNumber}/cover.jpg`;
-      const { error: coverUploadError } = await supabase.storage
-        .from("published-articles")
-        .upload(coverStoragePath, coverBuffer, {
+      try {
+        await storage.upload({
+          bucket: "published-articles",
+          objectPath: coverStoragePath,
+          body: coverBuffer,
           contentType: "image/jpeg",
           upsert: true,
         });
-
-      if (!coverUploadError) {
-        const { data: publicUrlData } = supabase.storage
-          .from("published-articles")
-          .getPublicUrl(coverStoragePath);
-        coverImageUrl = publicUrlData.publicUrl;
+        coverImageUrl = storage.getPublicUrl(
+          "published-articles",
+          coverStoragePath,
+        );
+      } catch {
+        // Ignore cover upload error
       }
     }
 
@@ -486,20 +478,22 @@ async function main() {
       const fileBuffer = fs.readFileSync(art.pdfFilePath);
       const fileStat = fs.statSync(art.pdfFilePath);
 
-      // Upload PDF to Supabase Storage
-      const { error: uploadError } = await supabase.storage
-        .from("published-articles")
-        .upload(art.storagePath, fileBuffer, {
+      // Upload PDF to storage
+      try {
+        await storage.upload({
+          bucket: "published-articles",
+          objectPath: art.storagePath,
+          body: fileBuffer,
           contentType: "application/pdf",
           upsert: true,
         });
-
-      if (uploadError) {
-        console.warn(
-          `   ⚠️ Supabase PDF upload warning for ${art.slug}: ${uploadError.message}`,
-        );
-      } else {
         uploadedPdfs++;
+      } catch (uploadError) {
+        const message =
+          uploadError instanceof Error
+            ? uploadError.message
+            : String(uploadError);
+        console.warn(`   ⚠️ PDF upload warning for ${art.slug}: ${message}`);
       }
 
       // Upsert StoredFile

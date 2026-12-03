@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { LoginForm } from "@/app/login/login-form";
 import { BrandMark } from "@/components/ui/brand-mark";
+import { isGoogleAuthConfigured } from "@/lib/auth";
 import { getSafeLoginReturnPath } from "@/lib/auth/submission-entry";
 
 export default async function LoginPage({
@@ -76,7 +77,7 @@ export default async function LoginPage({
             <LoginForm
               returnTo={returnTo ?? undefined}
               oauthError={typeof error === "string" ? error : undefined}
-              showDevelopmentAccess={process.env.NODE_ENV !== "production"}
+              isGoogleConfigured={isGoogleAuthConfigured()}
             />
           </div>
         </div>

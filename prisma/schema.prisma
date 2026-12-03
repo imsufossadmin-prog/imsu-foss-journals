@@ -251,15 +251,19 @@ model ArticleAuthor {
 }
 
 model User {
-  /// Supabase Auth user UUID. Supabase remains the source of truth for credentials.
-  id                       String                          @id @db.Uuid
+  /// Application user UUID preserved across auth migrations; new Google users receive UUIDv4 IDs.
+  id                       String                          @id @default(uuid()) @db.Uuid
   email                    String?                         @unique
   displayName              String
+  emailVerified            Boolean                         @default(false)
+  image                    String?
   isActive                 Boolean                         @default(true)
   institution              String?
   department               String?
   createdAt                DateTime                        @default(now())
   updatedAt                DateTime                        @updatedAt
+  sessions                 Session[]
+  accounts                 Account[]
   globalRoles              UserGlobalRole[]
   journalRoles             JournalRoleAssignment[]
   ownedSubmissions         Submission[]                    @relation("SubmissionOwner")
@@ -278,6 +282,53 @@ model User {
   internalChatMessagesSent InternalChatMessage[]           @relation("InternalMessageSender")
   notifications            Notification[]                  @relation("UserNotifications")
   pushSubscriptions        PushSubscription[]              @relation("UserPushSubscriptions")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Account {
+  id                    String    @id @default(uuid())
+  accountId             String
+  providerId            String
+  userId                String    @db.Uuid
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @default(uuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@index([expiresAt])
 }
 
 model UserGlobalRole {

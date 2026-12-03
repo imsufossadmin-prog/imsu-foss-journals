@@ -1,19 +1,9 @@
 import "server-only";
 
-import {
-  requireJournalRole,
-  requireSubmissionOwner,
-  requireSubmissionFileAccess,
-} from "@/lib/auth/authorization";
+import { requireSubmissionFileAccess } from "@/lib/auth/authorization";
 import { prisma } from "@/lib/db/prisma";
-import {
-  createArticleObjectPath,
-  createSubmissionObjectPath,
-  storageBuckets,
-} from "@/lib/storage/paths";
 import { getStorageAdapter } from "@/lib/storage/adapter";
 import { streamPrivateFileResponse } from "@/lib/storage/private-response";
-import { createClient } from "@/lib/supabase/server";
 
 export async function serveSubmissionFileDownload(
   submissionFileId: string,
@@ -95,56 +85,4 @@ export async function createSubmissionFileDownloadUrl(
   }
 
   return signedUrl;
-}
-
-export async function createSubmissionUploadUrl(input: {
-  submissionId: string;
-  originalFileName: string;
-}) {
-  const { submission } = await requireSubmissionOwner(input.submissionId);
-  const objectPath = createSubmissionObjectPath({
-    journalId: submission.journalId,
-    submissionId: submission.id,
-    originalFileName: input.originalFileName,
-  });
-  const supabase = await createClient();
-  const { data, error } = await supabase.storage
-    .from(storageBuckets.privateAcademicFiles)
-    .createSignedUploadUrl(objectPath, { upsert: false });
-
-  if (error) throw error;
-
-  return { ...data, bucket: storageBuckets.privateAcademicFiles, objectPath };
-}
-
-export async function createPublishedArticleUploadUrl(input: {
-  articleId: string;
-  originalFileName: string;
-}) {
-  const article = await prisma.article.findUnique({
-    where: { id: input.articleId },
-    select: {
-      id: true,
-      issue: { select: { volume: { select: { journalId: true } } } },
-    },
-  });
-
-  if (!article) throw new Error("Article not found.");
-
-  const journalId = article.issue.volume.journalId;
-  await requireJournalRole(journalId, "JOURNAL_ADMIN");
-
-  const objectPath = createArticleObjectPath({
-    journalId,
-    articleId: article.id,
-    originalFileName: input.originalFileName,
-  });
-  const supabase = await createClient();
-  const { data, error } = await supabase.storage
-    .from(storageBuckets.publishedArticleFiles)
-    .createSignedUploadUrl(objectPath, { upsert: false });
-
-  if (error) throw error;
-
-  return { ...data, bucket: storageBuckets.publishedArticleFiles, objectPath };
 }

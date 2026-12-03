@@ -1,36 +1,46 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { auth } from "@/lib/auth";
 import { provisionAuthenticatedUser } from "@/lib/auth/provisioning";
 import { getSafeLoginReturnPath } from "@/lib/auth/submission-entry";
 import { getPostLoginDestination } from "@/lib/auth/workspaces";
-import { createClient } from "@/lib/supabase/server";
 
 function localRedirect(request: NextRequest, path: string) {
   return NextResponse.redirect(new URL(path, request.nextUrl.origin));
 }
 
 export async function GET(request: NextRequest) {
-  const code = request.nextUrl.searchParams.get("code");
   const next = getSafeLoginReturnPath(request.nextUrl.searchParams.get("next"));
-  if (!code)
-    return localRedirect(request, "/login?error=google-sign-in-failed");
 
   try {
-    const supabase = await createClient();
-    const exchanged = await supabase.auth.exchangeCodeForSession(code);
-    if (exchanged.error) {
+    const session = await auth.api.getSession({
+      headers: request.headers,
+    });
+
+    if (!session?.user?.id) {
       return localRedirect(request, "/login?error=google-sign-in-failed");
     }
 
-    const identity = await supabase.auth.getUser();
-    if (identity.error || !identity.data.user) {
-      return localRedirect(request, "/login?error=google-sign-in-failed");
-    }
+    const user = await provisionAuthenticatedUser({
+      id: session.user.id,
+      email: session.user.email,
+      name: session.user.name,
+    });
 
-    const user = await provisionAuthenticatedUser(identity.data.user);
     if (!user.isActive) {
-      await supabase.auth.signOut();
-      return localRedirect(request, "/unauthorized?reason=inactive");
+      const signOutResponse = await auth.api.signOut({
+        headers: request.headers,
+        asResponse: true,
+      });
+      const redirectResponse = localRedirect(
+        request,
+        "/unauthorized?reason=inactive",
+      );
+      const setCookies = signOutResponse.headers.getSetCookie?.() ?? [];
+      for (const cookie of setCookies) {
+        redirectResponse.headers.append("set-cookie", cookie);
+      }
+      return redirectResponse;
     }
 
     return localRedirect(request, getPostLoginDestination(user, next));

@@ -62,21 +62,6 @@ export async function GET(
       );
     }
 
-    if (storage.driver === "supabase") {
-      const signedUrl = await storage.createSignedDownloadUrl(
-        file.bucket,
-        file.objectPath,
-        3600,
-      );
-      if (!signedUrl) {
-        return NextResponse.json(
-          { error: "Cover unavailable." },
-          { status: 404 },
-        );
-      }
-      return NextResponse.redirect(signedUrl);
-    }
-
     const readResult = await storage.readStream({
       bucket: file.bucket,
       objectPath: file.objectPath,

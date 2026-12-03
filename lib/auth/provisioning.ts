@@ -1,7 +1,6 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
-import type { User as SupabaseUser } from "@supabase/supabase-js";
 
 const provisionedUserInclude = {
   globalRoles: true,
@@ -23,10 +22,17 @@ const provisionedUserInclude = {
   },
 } as const;
 
-export type TrustedAuthIdentity = Pick<
-  SupabaseUser,
-  "id" | "email" | "user_metadata"
->;
+export type TrustedAuthIdentity = {
+  id: string;
+  email?: string | null;
+  name?: string | null;
+  displayName?: string | null;
+  user_metadata?: {
+    full_name?: unknown;
+    name?: unknown;
+    [key: string]: unknown;
+  };
+};
 
 export type AuthorProfileInput = {
   id: string;
@@ -46,8 +52,10 @@ export type AuthorProvisioningStore = {
 
 function trustedDisplayName(identity: TrustedAuthIdentity, email: string) {
   const metadataName = [
-    identity.user_metadata.full_name,
-    identity.user_metadata.name,
+    identity.displayName,
+    identity.name,
+    identity.user_metadata?.full_name,
+    identity.user_metadata?.name,
   ].find((value) => typeof value === "string" && value.trim());
   const fallback = email.split("@")[0]?.replace(/[._-]+/g, " ") || "Author";
 
@@ -90,39 +98,96 @@ export function isBreakGlassSuperAdminEmail(
   return getBreakGlassSuperAdminEmails().has(email.trim().toLowerCase());
 }
 
+/**
+ * Ensures an already-persisted User row has the baseline AUTHOR role
+ * (and SUPER_ADMIN if listed as a break-glass superadmin email) without
+ * altering existing JournalRoleAssignment or UserGlobalRole records.
+ */
+export async function ensureUserRolesForAuthIdentity(input: {
+  userId: string;
+  email?: string | null;
+}) {
+  const { prisma } = await import("@/lib/db/prisma");
+  const isBreakGlass = isBreakGlassSuperAdminEmail(input.email);
+
+  await prisma.userGlobalRole.upsert({
+    where: { userId_role: { userId: input.userId, role: "AUTHOR" } },
+    update: {},
+    create: { userId: input.userId, role: "AUTHOR" },
+  });
+
+  if (isBreakGlass) {
+    await prisma.user.update({
+      where: { id: input.userId },
+      data: { isActive: true },
+    });
+
+    await prisma.userGlobalRole.upsert({
+      where: { userId_role: { userId: input.userId, role: "SUPER_ADMIN" } },
+      update: {},
+      create: { userId: input.userId, role: "SUPER_ADMIN" },
+    });
+  }
+}
+
 const prismaAuthorProvisioningStore: AuthorProvisioningStore = {
   async ensureAuthorProfile(input) {
     const { prisma } = await import("@/lib/db/prisma");
     const isBreakGlass = isBreakGlassSuperAdminEmail(input.email);
 
-    await prisma.user.upsert({
+    // Match by primary UUID first; if not found, check existing email so
+    // pre-existing users never fail on unique email or get duplicated.
+    const existingById = await prisma.user.findUnique({
       where: { id: input.id },
-      update: {
-        email: input.email,
-        ...(isBreakGlass ? { isActive: true } : {}),
-      },
-      create: {
-        ...input,
-        isActive: true,
-      },
+      select: { id: true },
     });
 
-    await prisma.userGlobalRole.upsert({
-      where: { userId_role: { userId: input.id, role: "AUTHOR" } },
-      update: {},
-      create: { userId: input.id, role: "AUTHOR" },
-    });
+    let resolvedUserId = input.id;
 
-    if (isBreakGlass) {
-      await prisma.userGlobalRole.upsert({
-        where: { userId_role: { userId: input.id, role: "SUPER_ADMIN" } },
-        update: {},
-        create: { userId: input.id, role: "SUPER_ADMIN" },
+    if (existingById) {
+      await prisma.user.update({
+        where: { id: input.id },
+        data: {
+          email: input.email,
+          emailVerified: true,
+          ...(isBreakGlass ? { isActive: true } : {}),
+        },
       });
+    } else {
+      const existingByEmail = await prisma.user.findUnique({
+        where: { email: input.email },
+        select: { id: true },
+      });
+
+      if (existingByEmail) {
+        resolvedUserId = existingByEmail.id;
+        await prisma.user.update({
+          where: { id: resolvedUserId },
+          data: {
+            emailVerified: true,
+            ...(isBreakGlass ? { isActive: true } : {}),
+          },
+        });
+      } else {
+        await prisma.user.create({
+          data: {
+            id: input.id,
+            email: input.email,
+            displayName: input.displayName,
+            emailVerified: true,
+            isActive: true,
+          },
+        });
+      }
     }
 
+    await ensureUserRolesForAuthIdentity({
+      userId: resolvedUserId,
+      email: input.email,
+    });
+
     return prisma.user.findUniqueOrThrow({
-      where: { id: input.id },
+      where: { id: resolvedUserId },
       include: provisionedUserInclude,
     });
   },

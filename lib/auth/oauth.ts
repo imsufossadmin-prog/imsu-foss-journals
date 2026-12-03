@@ -1,17 +1,34 @@
 import { getSafeLoginReturnPath } from "@/lib/auth/submission-entry";
 
 export function getApplicationUrl() {
-  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (!configured) throw new Error("NEXT_PUBLIC_APP_URL is required.");
+  const configured =
+    process.env.BETTER_AUTH_URL?.trim() ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (!configured) {
+    throw new Error("BETTER_AUTH_URL or NEXT_PUBLIC_APP_URL is required.");
+  }
 
   const url = new URL(configured);
   if (!(["http:", "https:"] as string[]).includes(url.protocol)) {
-    throw new Error("NEXT_PUBLIC_APP_URL must use HTTP or HTTPS.");
+    throw new Error("Application URL must use HTTP or HTTPS.");
   }
   url.pathname = "/";
   url.search = "";
   url.hash = "";
   return url;
+}
+
+/**
+ * Returns the relative post-OAuth landing path (`/auth/callback` with optional
+ * validated `?next=...`) that Better Auth redirects to after `/api/auth/callback/google`
+ * finishes establishing the session cookie.
+ */
+export function getPostAuthCallbackPath(returnTo?: unknown): string {
+  const safeReturn = getSafeLoginReturnPath(returnTo);
+  if (!safeReturn) return "/auth/callback";
+  const params = new URLSearchParams({ next: safeReturn });
+  return `/auth/callback?${params.toString()}`;
 }
 
 export function getOAuthCallbackUrl(
