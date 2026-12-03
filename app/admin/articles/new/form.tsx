@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useState } from "react";
 
 import {
   createDirectLegacyArticleAction,
@@ -21,10 +23,18 @@ export function AdminLegacyUploadForm({
 }: {
   journals: JournalOption[];
 }) {
+  const router = useRouter();
   const [state, action, pending] = useActionState(
     createDirectLegacyArticleAction,
     initialState,
   );
+  const isRedirecting = Boolean(state.redirectTo);
+
+  useEffect(() => {
+    if (state.redirectTo) {
+      router.push(state.redirectTo);
+    }
+  }, [state.redirectTo, router]);
 
   const [authors, setAuthors] = useState<
     Array<{
@@ -77,6 +87,20 @@ export function AdminLegacyUploadForm({
       {state.error ? (
         <div className="rounded-[var(--radius-md)] border border-red-500/30 bg-red-500/10 p-4 text-xs font-semibold text-red-400">
           {state.error}
+        </div>
+      ) : null}
+
+      {state.success ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs font-semibold text-emerald-400"
+        >
+          <span>{state.success}</span>
+          {state.redirectTo ? (
+            <Link href={state.redirectTo} className="underline">
+              View Articles Directory →
+            </Link>
+          ) : null}
         </div>
       ) : null}
 
@@ -344,11 +368,13 @@ export function AdminLegacyUploadForm({
       <div className="flex items-center justify-end gap-3 border-t border-[color:var(--color-border)] pt-6">
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || isRedirecting}
           className="button-primary inline-flex items-center gap-2"
         >
           {pending ? (
             <span>Publishing Manuscript...</span>
+          ) : isRedirecting ? (
+            <span>Published! Redirecting...</span>
           ) : (
             <span>Publish Manuscript to Archives</span>
           )}

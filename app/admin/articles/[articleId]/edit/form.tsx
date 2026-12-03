@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useActionState, useEffect, useState } from "react";
 import { updateArticleAction, type AdminArticleFormState } from "../../actions";
 
 export type ArticleAuthorData = {
@@ -47,10 +48,18 @@ export function AdminArticleEditForm({
 }: {
   article: ArticleEditData;
 }) {
+  const router = useRouter();
   const [state, action, pending] = useActionState(
     updateArticleAction,
     initialState,
   );
+  const isRedirecting = Boolean(state.redirectTo);
+
+  useEffect(() => {
+    if (state.redirectTo) {
+      router.push(state.redirectTo);
+    }
+  }, [state.redirectTo, router]);
 
   const [authors, setAuthors] = useState<
     Array<{
@@ -119,6 +128,20 @@ export function AdminArticleEditForm({
       {state.error ? (
         <div className="rounded-[var(--radius-md)] border border-red-500/30 bg-red-500/10 p-4 text-xs font-semibold text-red-400">
           {state.error}
+        </div>
+      ) : null}
+
+      {state.success ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs font-semibold text-emerald-400"
+        >
+          <span>{state.success}</span>
+          {state.redirectTo ? (
+            <Link href={state.redirectTo} className="underline">
+              View Articles Directory →
+            </Link>
+          ) : null}
         </div>
       ) : null}
 
@@ -403,11 +426,13 @@ export function AdminArticleEditForm({
         </Link>
         <button
           type="submit"
-          disabled={pending}
+          disabled={pending || isRedirecting}
           className="button-primary inline-flex items-center gap-2"
         >
           {pending ? (
             <span>Saving Changes...</span>
+          ) : isRedirecting ? (
+            <span>Saved! Redirecting...</span>
           ) : (
             <span>Save Article Changes</span>
           )}

@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+
+import type { AdminArticleFormState } from "@/app/admin/articles/actions";
 
 test("Article Edit & Search: Author position indexing guarantees 1-indexed sequential ordering", () => {
   const inputAuthors = [
@@ -120,4 +124,81 @@ test("Article Edit & Search: DOI collision detection detects cross-article DOI d
 
   // Brand new DOI -> no collision
   assert.equal(checkDoiCollision("art-1", "10.4314/imsufoss.v16i6.3"), false);
+});
+
+test("Direct Publish & Edit Forms: Server actions return redirectTo state instead of server-side redirect() so useActionState never hangs in Publishing Manuscript...", () => {
+  const actionsSource = fs.readFileSync(
+    path.resolve(process.cwd(), "app/admin/articles/actions.ts"),
+    "utf8",
+  );
+  const newFormSource = fs.readFileSync(
+    path.resolve(process.cwd(), "app/admin/articles/new/form.tsx"),
+    "utf8",
+  );
+  const editFormSource = fs.readFileSync(
+    path.resolve(process.cwd(), "app/admin/articles/[articleId]/edit/form.tsx"),
+    "utf8",
+  );
+
+  // Server actions must return structured redirectTo instead of calling redirect()
+  assert.equal(
+    /\bredirect\s*\(/.test(actionsSource),
+    false,
+    "app/admin/articles/actions.ts must return { success, redirectTo } instead of calling server-side redirect()",
+  );
+  assert.ok(
+    actionsSource.includes('redirectTo: "/admin/articles?success=published"'),
+    "createDirectLegacyArticleAction must return redirectTo=/admin/articles?success=published",
+  );
+  assert.ok(
+    actionsSource.includes('redirectTo: "/admin/articles?success=updated"'),
+    "updateArticleAction must return redirectTo=/admin/articles?success=updated",
+  );
+
+  // Client forms must navigate via router.push(state.redirectTo) and exit the pending label cleanly
+  for (const [label, source] of [
+    ["new/form.tsx", newFormSource],
+    ["edit/form.tsx", editFormSource],
+  ]) {
+    assert.ok(
+      source.includes("useRouter"),
+      `${label} must use useRouter for post-publish navigation`,
+    );
+    assert.ok(
+      source.includes("router.push(state.redirectTo)"),
+      `${label} must call router.push(state.redirectTo) on completion`,
+    );
+    assert.ok(
+      source.includes("state.success"),
+      `${label} must render a success status banner with fallback navigation link`,
+    );
+  }
+
+  // Verify button label state transition after action resolves
+  function resolvePublishButtonLabel(
+    pending: boolean,
+    state: AdminArticleFormState,
+  ) {
+    if (pending) return "Publishing Manuscript...";
+    if (state.redirectTo) return "Published! Redirecting...";
+    return "Publish Manuscript to Archives";
+  }
+
+  assert.equal(
+    resolvePublishButtonLabel(false, {}),
+    "Publish Manuscript to Archives",
+  );
+  assert.equal(resolvePublishButtonLabel(true, {}), "Publishing Manuscript...");
+  assert.equal(
+    resolvePublishButtonLabel(false, {
+      success: "Article published successfully.",
+      redirectTo: "/admin/articles?success=published",
+      articleSlug: "art-test-101",
+    }),
+    "Published! Redirecting...",
+  );
+  assert.equal(
+    resolvePublishButtonLabel(false, { error: "Upload failed." }),
+    "Publish Manuscript to Archives",
+  );
 });

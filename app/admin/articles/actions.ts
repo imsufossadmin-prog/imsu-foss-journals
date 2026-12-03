@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 
 import { requireApplicationArea } from "@/lib/auth/authorization";
 import { hasJournalRole, isSuperAdmin } from "@/lib/auth/permissions";
@@ -27,6 +26,8 @@ import { storageBuckets } from "@/lib/storage/paths";
 export type AdminArticleFormState = {
   error?: string;
   success?: string;
+  redirectTo?: string;
+  articleSlug?: string;
 };
 
 function manageableJournalIds(
@@ -319,7 +320,12 @@ export async function createDirectLegacyArticleAction(
     revalidatePath("/archives");
   }
 
-  redirect("/admin/articles?success=published");
+  return {
+    success:
+      "Article published successfully. Redirecting to Articles directory…",
+    redirectTo: "/admin/articles?success=published",
+    articleSlug: createdArticleSlug ?? undefined,
+  };
 }
 
 export async function toggleArticlePublicationAction(
@@ -714,5 +720,9 @@ export async function updateArticleAction(
   });
   revalidatePath(`/admin/articles/${articleId}/edit`);
 
-  redirect("/admin/articles?success=updated");
+  return {
+    success: "Article updated successfully. Redirecting to Articles directory…",
+    redirectTo: "/admin/articles?success=updated",
+    articleSlug: updatedArticleSlug,
+  };
 }

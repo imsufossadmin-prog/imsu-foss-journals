@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db/prisma";
 import { getJournalDbSlugs } from "@/lib/editorial/editorial-board-data";
 import { getStorageAdapter } from "@/lib/storage/adapter";
+import { extractPublishedMediaObjectPath } from "@/lib/storage/media-url";
+import { storageBuckets } from "@/lib/storage/paths";
 import { normalizeOrcid } from "@/lib/utils/orcid";
 
 export type DirectLegacyArticleInput = {
@@ -235,10 +237,27 @@ export async function deleteArticle(
   }
 
   const storedFileIds = article.files.map(({ storedFileId }) => storedFileId);
-  return prisma.$transaction([
+  const result = await prisma.$transaction([
     prisma.article.delete({ where: { id: article.id } }),
     prisma.storedFile.deleteMany({ where: { id: { in: storedFileIds } } }),
   ]);
+
+  // Clean up unshared local cover image if no other article references it
+  if (article.coverImageUrl) {
+    const coverPath = extractPublishedMediaObjectPath(article.coverImageUrl);
+    if (coverPath) {
+      const remainingRefs = await prisma.article.count({
+        where: { coverImageUrl: article.coverImageUrl },
+      });
+      if (remainingRefs === 0) {
+        await getStorageAdapter()
+          .remove(storageBuckets.publishedArticleFiles, [coverPath])
+          .catch(() => undefined);
+      }
+    }
+  }
+
+  return result;
 }
 
 export type UpdateDirectLegacyArticleInput = {
