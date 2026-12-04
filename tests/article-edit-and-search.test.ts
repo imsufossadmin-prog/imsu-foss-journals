@@ -202,3 +202,46 @@ test("Direct Publish & Edit Forms: Server actions return redirectTo state instea
     "Publish Manuscript to Archives",
   );
 });
+
+test("Direct Publish & Edit: domain validation errors are surfaced and StoredFile is nested atomically", () => {
+  const actionsSource = fs.readFileSync(
+    path.resolve(process.cwd(), "app/admin/articles/actions.ts"),
+    "utf8",
+  );
+  const mutationsSource = fs.readFileSync(
+    path.resolve(process.cwd(), "lib/editorial/legacy-mutations.ts"),
+    "utf8",
+  );
+
+  assert.ok(
+    mutationsSource.includes("export class LegacyArticleValidationError"),
+    "legacy-mutations.ts must export LegacyArticleValidationError",
+  );
+  assert.ok(
+    !mutationsSource.includes("volume/issue"),
+    "legacy-mutations.ts must not use '/' in user-facing order conflict messages",
+  );
+  assert.ok(
+    actionsSource.includes("LegacyArticleValidationError"),
+    "actions.ts must surface LegacyArticleValidationError messages directly",
+  );
+  assert.ok(
+    actionsSource.includes("console.error("),
+    "actions.ts must log server errors to console.error for container diagnostics",
+  );
+
+  const publishFnMatch = mutationsSource.match(
+    /export async function publishDirectLegacyArticle[\s\S]*?return article;\n\}/,
+  );
+  assert.ok(publishFnMatch, "publishDirectLegacyArticle must exist");
+  const publishFnSource = publishFnMatch[0];
+  assert.equal(
+    publishFnSource.includes("prisma.storedFile.create"),
+    false,
+    "publishDirectLegacyArticle must nest storedFile creation inside prisma.article.create to prevent orphaned StoredFile rows",
+  );
+  assert.ok(
+    publishFnSource.includes("storedFile: {\n            create:"),
+    "publishDirectLegacyArticle must create StoredFile atomically via nested relation write",
+  );
+});

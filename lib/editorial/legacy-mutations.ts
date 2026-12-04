@@ -5,6 +5,13 @@ import { extractPublishedMediaObjectPath } from "@/lib/storage/media-url";
 import { storageBuckets } from "@/lib/storage/paths";
 import { normalizeOrcid } from "@/lib/utils/orcid";
 
+export class LegacyArticleValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LegacyArticleValidationError";
+  }
+}
+
 export type DirectLegacyArticleInput = {
   adminId: string;
   journalSlug: string;
@@ -43,7 +50,7 @@ export async function publishDirectLegacyArticle(
   });
 
   if (!journal) {
-    throw new Error("Target journal not found.");
+    throw new LegacyArticleValidationError("Target journal not found.");
   }
 
   const pubYear = input.year ?? new Date().getFullYear();
@@ -91,17 +98,6 @@ export async function publishDirectLegacyArticle(
 
   const slug = `art-${baseSlug}-${Date.now().toString(36)}`;
 
-  const storedFile = await prisma.storedFile.create({
-    data: {
-      bucket: input.manuscriptFile.bucket,
-      objectPath: input.manuscriptFile.objectPath,
-      originalFileName: input.manuscriptFile.originalFileName,
-      mimeType: input.manuscriptFile.mimeType,
-      sizeBytes: BigInt(input.manuscriptFile.sizeBytes),
-      uploaderId: input.adminId,
-    },
-  });
-
   const occupiedArticles = await prisma.article.findMany({
     where: { issueId: issue.id },
     select: { issueOrder: true },
@@ -113,8 +109,8 @@ export async function publishDirectLegacyArticle(
       (a) => a.issueOrder === input.issueOrder,
     );
     if (isTaken) {
-      throw new Error(
-        `Article order ${input.issueOrder} is already used in this volume/issue. Please choose another order.`,
+      throw new LegacyArticleValidationError(
+        `Article order ${input.issueOrder} is already used in this volume and issue. Please choose another order.`,
       );
     }
     finalOrder = input.issueOrder;
@@ -152,8 +148,17 @@ export async function publishDirectLegacyArticle(
       },
       files: {
         create: {
-          storedFileId: storedFile.id,
           type: "PUBLISHED_PDF",
+          storedFile: {
+            create: {
+              bucket: input.manuscriptFile.bucket,
+              objectPath: input.manuscriptFile.objectPath,
+              originalFileName: input.manuscriptFile.originalFileName,
+              mimeType: input.manuscriptFile.mimeType,
+              sizeBytes: BigInt(input.manuscriptFile.sizeBytes),
+              uploaderId: input.adminId,
+            },
+          },
         },
       },
     },
@@ -375,8 +380,8 @@ export async function updateDirectLegacyArticle(
       (a) => a.issueOrder === input.issueOrder,
     );
     if (isTaken) {
-      throw new Error(
-        `Article order ${input.issueOrder} is already used in this volume/issue. Please choose another order.`,
+      throw new LegacyArticleValidationError(
+        `Article order ${input.issueOrder} is already used in this volume and issue. Please choose another order.`,
       );
     }
     finalOrder = input.issueOrder;

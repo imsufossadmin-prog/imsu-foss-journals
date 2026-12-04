@@ -10,6 +10,7 @@ import { getJournalDbSlugs } from "@/lib/editorial/editorial-board-data";
 import { parsePageRange } from "@/lib/metadata/scholar";
 import {
   deleteArticle,
+  LegacyArticleValidationError,
   publishArticle as setArticlePublishedStatus,
   publishDirectLegacyArticle,
   updateDirectLegacyArticle,
@@ -46,6 +47,36 @@ function manageableJournalIds(
 
 function assertChanged(result: { count: number }) {
   if (result.count !== 1) throw new Error("Article unavailable.");
+}
+
+function formatLegacyArticleMutationError(
+  actionLabel: string,
+  err: unknown,
+  fallbackMessage: string,
+): string {
+  console.error(`${actionLabel} failed:`, err);
+
+  if (err instanceof LegacyArticleValidationError) {
+    return err.message;
+  }
+
+  if (err instanceof Error) {
+    if (
+      err.message.includes("Unique constraint failed") ||
+      err.message.includes("invocation")
+    ) {
+      return "A unique record conflict was encountered. Please check the volume, issue, or DOI.";
+    }
+    if (
+      !err.message.includes("\n") &&
+      !err.message.includes("PrismaClient") &&
+      !/(?:^|\s)\//.test(err.message)
+    ) {
+      return err.message;
+    }
+  }
+
+  return fallbackMessage;
 }
 
 export async function createDirectLegacyArticleAction(
@@ -289,23 +320,13 @@ export async function createDirectLegacyArticleAction(
         );
       }
     }
-    let message = "Failed to publish legacy manuscript. Please try again.";
-    if (err instanceof Error) {
-      if (
-        err.message.includes("Unique constraint failed") ||
-        err.message.includes("invocation")
-      ) {
-        message =
-          "A unique record conflict was encountered. Please check the volume, issue, or DOI.";
-      } else if (
-        !err.message.includes("\n") &&
-        !err.message.includes("PrismaClient") &&
-        !err.message.includes("/")
-      ) {
-        message = err.message;
-      }
-    }
-    return { error: message };
+    return {
+      error: formatLegacyArticleMutationError(
+        "createDirectLegacyArticleAction",
+        err,
+        "Failed to publish legacy manuscript. Please try again.",
+      ),
+    };
   }
 
   if (createdArticleSlug) {
@@ -691,23 +712,13 @@ export async function updateArticleAction(
         );
       }
     }
-    let message = "Failed to update article. Please try again.";
-    if (err instanceof Error) {
-      if (
-        err.message.includes("Unique constraint failed") ||
-        err.message.includes("invocation")
-      ) {
-        message =
-          "A unique record conflict was encountered. Please check the volume, issue, or DOI.";
-      } else if (
-        !err.message.includes("\n") &&
-        !err.message.includes("PrismaClient") &&
-        !err.message.includes("/")
-      ) {
-        message = err.message;
-      }
-    }
-    return { error: message };
+    return {
+      error: formatLegacyArticleMutationError(
+        "updateArticleAction",
+        err,
+        "Failed to update article. Please try again.",
+      ),
+    };
   }
 
   invalidateArticlePublicCaches({
